@@ -1,0 +1,17 @@
+{
+  "name": "@simpleflow/cli",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "bin": {
+    "simpleflow": "./dist/index.js"
+  },
+  "scripts": {
+    "build": "tsc",
+    "typecheck": "tsc --noEmit",
+    "test": "tsc -p tsconfig.test.json && node --test build/test/*.test.js"
+  },
+  "dependencies": {
+    "@simpleflow/core": "workspace:*"
+  }
+}

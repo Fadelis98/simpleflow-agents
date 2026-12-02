@@ -1,0 +1,49 @@
+{
+  "id": "auto-fix-loop-and-probe",
+  "description": "implement-review-gate auto-fixes MINOR_FIX via resume + quick_probe NO_OP before escalating to human_gate on PASS.",
+  "flow": "implement-review-gate",
+  "input": { "task": "Add bounded retry helper" },
+  "mockScript": {
+    "synth@1": {
+      "data": {
+        "verdict": "MINOR_FIX",
+        "summary": "Round 1: one clear minor fix needed before human acceptance.",
+        "actionable": [
+          {
+            "id": "F1",
+            "bucket": "actionable",
+            "severity": "suggestion",
+            "title": "Handle empty input list",
+            "detail": "Return early when items array is empty.",
+            "sources": ["rev_spec"]
+          }
+        ],
+        "tradeoffs": [],
+        "scopeRisks": [],
+        "noopNotes": []
+      }
+    }
+  },
+  "steps": [
+    {
+      "action": "start",
+      "expectStatus": "WAITING_HUMAN",
+      "expectGateStep": "human_gate",
+      "expectIteration": 1,
+      "expectCompletedSteps": ["implement", "auto_fix", "quick_probe", "synth"],
+      "expectNotExecutedSteps": ["revise_resume", "revise_fresh"],
+      "expectVisitCount": { "implement": 1, "auto_fix": 1, "quick_probe": 1, "synth": 2 },
+      "expectNoopStep": "quick_probe",
+      "expectSynthVerdict": "PASS"
+    },
+    {
+      "action": "resume",
+      "decision": {
+        "action": "approve",
+        "selectedItemIds": []
+      },
+      "expectStatus": "COMPLETED",
+      "expectCompletedSteps": ["human_gate"]
+    }
+  ]
+}

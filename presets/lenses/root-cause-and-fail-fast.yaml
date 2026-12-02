@@ -1,0 +1,17 @@
+id: root-cause-and-fail-fast
+name: Root-Cause, Fail-Fast & Sibling Sweep
+tags:
+  - reliability
+  - root-cause
+  - review
+description: Distinguish root-cause fixes from symptom patches, fail fast on invalid states instead of swallowing errors, and sweep sibling modules for the same blind spot.
+i18n:
+  zh-CN:
+    name: 溯源根因、Fail-Fast 与同类回扫
+    description: 区分症状修补与根因修复，坚持让不合理状态 Fail-Fast 真实暴露而非用 catch/兜底掩盖，并举一反三回扫同类盲区。
+prompt: |
+  Review error handling and bug fixes with a strict root-cause and fail-fast lens:
+  1. Root cause vs symptom patch: If an edge case should never happen under valid invariants, fix the source and fail fast rather than hiding it behind broad `catch {}`, `return null/[]`, or silent fallbacks.
+  2. Diagnostic fidelity: On child-process, network, or file I/O failures, preserve command/endpoint context, exit/status codes, and stderr; never conflate "not found" with permission, network, or corruption errors.
+  3. Sibling sweep: Whenever you uncover a root cause or error-swallowing bug, sweep neighboring modules and commands for the same pattern instead of reporting only a single spot.
+  If error handling is clean and fail-fast, respond starting with NO_OP.

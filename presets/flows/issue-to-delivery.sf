@@ -1,0 +1,113 @@
+# Composite Exemplar 1 (Primitive B + Primitive C) — Issue Triage to Delivery Closure
+# Demonstrates composing read-only investigation/decision with write delivery & post-review:
+#   - Full cross-phase `~>` wiring so `deliver` and post-reviewers NEVER lose the framed brief or scope decision
+#   - `mode=fork from=frame` upgrading a framed read-only session into an isolated write delivery session
+#   - Cross-vendor independent review (`claude` + `codex`) before and after delivery
+#   - Clean separation of evidence-only closeout (`accept_evidence`) vs write delivery (`approve_delivery`)
+# Run `simpleflow doctor --json` first; replace `provider=codex` if only one CLI is installed.
+# For parallel delivery runs on the same repo, always create an isolated `git worktree` and pass `--cwd <worktree>`.
+
+flow issue-to-delivery "Issue Triage -> Scope Gate -> Delivery -> Closeout Gate"
+desc "Composite (B + C): neutral framing -> cross-vendor decision triage -> Scope Gate -> forked write delivery -> independent post-review -> Closeout Gate."
+coding_provider claude
+decision_provider claude
+max_steps 60
+concurrency 4
+
+lens issue-boundary "Issue Scope & Authority" tags=[scope, governance] desc="Keep delivery bounded to approved acceptance criteria and record discoveries outside scope as residual work." """
+Verify that the work stays strictly bounded to the Issue acceptance criteria and approved Human Gate scope.
+Flag any unapproved scope expansion, implicit architectural choices, or unverified external side effects.
+Report out-of-scope discoveries as residual follow-ups rather than expanding the change.
+"""
+
+node frame agent name="Frame Issue Work Package" readonly provider=claude """
+Act as a neutral macro-agent to frame the Issue below without modifying workspace files.
+Inspect relevant specs, contracts, code, and tests, and produce a concise (< 6000 chars) Work Package containing:
+1. Objective, acceptance criteria, and explicit non-goals
+2. Verified current coverage & affected paths
+3. Candidate route (evidence-only vs implementation) and open questions for the owner
+4. Required verification commands and closeout criteria
+
+Do NOT decide unresolved design choices or perform external writes.
+
+## Issue / Request
+{{input.task}}
+"""
+
+node pre_contract agent name="Pre-Delivery Contract Review" readonly provider=claude mode=fresh lenses=[issue-boundary, contract-drift-and-boundary-check] """
+Independently audit the framed Work Package against repository contracts, specs, and authority boundaries.
+Surface ambiguities and questions that must remain visible at the Scope Gate.
+"""
+
+node pre_impl agent name="Pre-Delivery Implementation Review" readonly provider=codex mode=fresh lenses=[issue-boundary, abstraction-level-check, test-value-curation] """
+Independently inspect actual code behavior, git state, existing test coverage, and minimal implementation slices for the framed Work Package.
+"""
+
+node pre_risk agent name="Pre-Delivery Risk Review" readonly provider=codex mode=fresh lenses=[issue-boundary, root-cause-and-fail-fast, spec-completeness-audit] """
+Independently review failure paths, concurrency/recovery risks, and scope hazards for the framed Work Package.
+"""
+
+node decision_synth synthesize name="Decision Packet Synthesis" from=[pre_contract, pre_impl, pre_risk] access=none lenses=[signal-and-impact-calibration, tradeoff-over-patching] """
+Build a concise SynthesizeResult Decision Packet from the independent pre-delivery reviews and framed Work Package.
+Preserve reviewer disagreements in `tradeoffs` with `conflictSummary`, list concrete prerequisites in `actionable`, and surface scope/evidence gaps in `scopeRisks`.
+"""
+
+node scope_gate gate name="Scope & Route Gate" review=decision_synth actions=[approve_delivery, accept_evidence, request_more_review, defer, abort] "Choose approve_delivery to implement the bounded scope, accept_evidence for read-only closeout, request_more_review to reframe, defer, or abort."
+
+node evidence_closeout agent name="Evidence-Only Closeout" readonly provider=claude mode=fresh """
+Produce a concise read-only closeout summary based strictly on the framed Work Package, synthesized Decision Packet, and Scope Gate guidance.
+State the verified facts, evidence gaps, and any follow-up actions without modifying files.
+"""
+
+node deliver agent name="Bounded Delivery" provider=claude access=write mode=fork from=frame lenses=[issue-boundary, root-cause-and-fail-fast] """
+Implement ONLY the scope approved at the Scope Gate, following the framed Work Package and synthesized Decision Packet.
+Include code, focused tests, necessary doc/contract updates, and a concise verification record (exact commands & outputs) plus residual work list.
+Do NOT expand scope or perform external GitHub/remote writes.
+"""
+
+node post_contract agent name="Post-Delivery Contract Review" readonly provider=claude mode=fresh lenses=[issue-boundary, merge-closure-audit, contract-drift-and-boundary-check] """
+Review the completed delivery against the approved Scope Gate decision, Work Package, and contracts.
+Check behavior, docs, and closure hygiene; distinguish real blockers from nits.
+"""
+
+node post_impl agent name="Post-Delivery Implementation & Verification Review" readonly provider=codex mode=fresh lenses=[issue-boundary, test-value-curation, long-term-health] """
+Independently inspect the workspace diff, tests, and failure/recovery paths against the approved scope and delivery verification report.
+Verify that claimed checks match real code and tests.
+"""
+
+node post_risk agent name="Post-Delivery Risk Review" readonly provider=codex mode=fresh lenses=[issue-boundary, root-cause-and-fail-fast, spec-completeness-audit] """
+Perform an adversarial read-only review of the completed delivery for regressions, fail-fast gaps, and unintended coupling.
+"""
+
+node review_synth synthesize name="Review Packet Synthesis" from=[post_contract, post_impl, post_risk] access=none lenses=[signal-and-impact-calibration, tradeoff-over-patching] """
+Synthesize post-delivery reviews into SynthesizeResult buckets:
+put real blockers/fixes into `actionable`, explicit choices into `tradeoffs`, and residual/unverified items into `scopeRisks`.
+Do not downgrade disagreements or unverified acceptance criteria.
+"""
+
+node closeout_gate gate name="Closeout Gate" review=review_synth actions=[accept, revise, evidence_pending, abort] "Choose accept if scope and evidence are complete, revise to apply bounded fixes, evidence_pending to pause with residual gaps, or abort."
+
+node revise agent name="Bounded Revision" provider=claude access=write mode=resume from=[revise, deliver] lenses=[issue-boundary, tradeoff-over-patching] """
+Continue from your previous delivery session and address ONLY the approved Closeout Gate findings and guidance.
+Re-run focused verification and report updated results concisely.
+"""
+
+# Phase 1: Frame -> Pre-delivery cross-vendor review -> Decision Gate
+frame -> [pre_contract, pre_impl, pre_risk]
+frame ~> [pre_contract, pre_impl, pre_risk, decision_synth, evidence_closeout, deliver, post_contract, post_impl, post_risk] label="Work Package"
+[pre_contract, pre_impl, pre_risk] -> decision_synth -> scope_gate
+scope_gate -> frame when="steps.scope_gate.action == 'request_more_review'" max=2 label="Reframe"
+scope_gate -> evidence_closeout when="steps.scope_gate.action == 'accept_evidence'" label="Evidence Closeout"
+scope_gate -> deliver when="steps.scope_gate.action == 'approve_delivery'" label="Approve & Deliver"
+decision_synth ~> [evidence_closeout, deliver, post_contract, post_impl, post_risk] label="Decision Packet"
+scope_gate ~> [frame, pre_contract, pre_impl, pre_risk, decision_synth, evidence_closeout, deliver, post_contract, post_impl, post_risk] label="Scope Decisions"
+
+# Phase 2: Deliver -> Post-delivery cross-vendor review -> Closeout Gate
+deliver -> [post_contract, post_impl, post_risk]
+deliver ~> [post_contract, post_impl, post_risk] label="Delivery Report"
+[post_contract, post_impl, post_risk] -> review_synth -> closeout_gate
+closeout_gate -> revise when="steps.closeout_gate.action == 'revise'" max=3 label="Revise"
+revise -> [post_contract, post_impl, post_risk]
+revise ~> [post_contract, post_impl, post_risk] label="Revision Report"
+review_synth ~> revise label="Review Findings"
+closeout_gate ~> [post_contract, post_impl, post_risk, review_synth, revise] label="Closeout History"

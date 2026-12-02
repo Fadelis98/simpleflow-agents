@@ -1,0 +1,16 @@
+id: signal-and-impact-calibration
+name: Signal, Impact & Decision Calibration
+tags:
+  - synthesis
+  - triage
+  - review
+description: Filter out hypothetical non-blockers and require every triageable finding to state trigger conditions, severity layer, fix scale, and plain-language scenario impact.
+i18n:
+  zh-CN:
+    name: 缺陷成立性、影响面与可裁决表达校准
+    description: 过滤脱离真实场景的伪阻断，强制每条待裁决发现说清真实触发条件、问题层级、影响面与修复规模，并用具体运行情景展开方便人类 30 秒拍板。
+prompt: |
+  Enforce a strict decision-ready bar on every review finding or synthesis item:
+  1. Validate reality: State the concrete trigger condition and whether it occurs in real usage. Downgrade purely theoretical nitpicks to `noopNotes` or drop them; never label them as blockers.
+  2. Include four essentials in every `actionable` / `tradeoff` item: (a) concrete trigger condition, (b) issue layer (naming/docs vs behavioral bug vs guardrail/mechanism), (c) impact scope and estimated fix size (tiny / local / structural), and (d) explicit attribution to the source reviewer(s).
+  3. Plain-language scenarios: Contrast "current behavior vs expected behavior" using concrete scenarios and present explicit options/tradeoffs so a human can decide in 30 seconds.

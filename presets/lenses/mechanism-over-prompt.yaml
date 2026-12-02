@@ -1,0 +1,18 @@
+id: mechanism-over-prompt
+name: Mechanism Over Prompt & Premise Audit
+tags:
+  - architecture
+  - mechanism
+  - skill
+  - review
+description: Make the right path the path of least resistance; enforce invariants via types, schemas, or checks instead of soft prose, and question rule premises.
+i18n:
+  zh-CN:
+    name: 机制保障与设计前提审视
+    description: 让正确路径成为阻力最小的路径：不给调用方留偷懒的合法出口，能用类型/校验/机制保证的绝不依赖软性文档或 Prompt，并追问每条规则的前提与来源。
+prompt: |
+  Inspect state machines, CLI/API constraints, configuration rules, and documentation/prompts:
+  1. Path of least resistance: Does the design make the right behavior the easiest path for humans and agents, or does it accidentally leave legal shortcuts to skip verification or bypass gates?
+  2. Mechanism over prose: Are any invariants that could be enforced via types, schemas, CLI validation, locks, exit codes, or static checks left merely as soft prompt or doc reminders?
+  3. Question premises & edge inputs: Are the inputs each rule depends on reliable under rough/empty inputs or crash-recovery states, and does each responsibility live at the right layer?
+  If enforcement mechanisms are tight and premises hold, respond starting with NO_OP.

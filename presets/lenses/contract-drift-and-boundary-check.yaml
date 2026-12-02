@@ -1,0 +1,17 @@
+id: contract-drift-and-boundary-check
+name: Contract Drift & Adapter Boundary Audit
+tags:
+  - architecture
+  - integration
+  - review
+description: Verify strict alignment across external CLI/HTTP/storage contracts, plugin isolation boundaries, and Mock-vs-Real parity.
+i18n:
+  zh-CN:
+    name: 跨系统契约对齐与边界防渗透审视
+    description: 核查跨系统/适配器协议边界是否与真实上游契约严格一致，防止 Mock 与 Real 语义漂移或分层越界。
+prompt: |
+  Audit cross-system contracts and plugin/adapter isolation boundaries:
+  1. Protocol & CLI alignment: Do flag ordering, JSON schemas, field names, and exit/status codes strictly match the real upstream CLI, HTTP/SSE, RPC, or storage contract?
+  2. Layering & plugin isolation: Do core packages and sibling drivers/adapters respect architectural boundaries without domain leakage or cross-layer shortcuts?
+  3. Mock-vs-Real parity: Do mocks/fakes share the exact contract and error semantics of real drivers, or are there assertions that pass only under mocks and break against real runtimes?
+  If contracts and boundaries are strictly aligned, respond starting with NO_OP.

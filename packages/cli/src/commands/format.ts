@@ -1,0 +1,38 @@
+import { readFileSync, writeFileSync } from "node:fs";
+import { resolve } from "node:path";
+import { formatFlowScript, parseFlowScript, type CliEnvelope } from "@simpleflow/core";
+import { getBoolFlag, getStringFlag, type ParsedArgs } from "../args.js";
+
+export function handleFormat(
+  parsed: ParsedArgs
+): { exitCode: number; envelope: CliEnvelope; humanText: string } {
+  const target = parsed.positionals[0] ?? getStringFlag(parsed.flags, "flow");
+  if (!target) {
+    throw new Error("Missing <path.sf> argument. Usage: simpleflow format <path.sf> [--write]");
+  }
+  const cwd = resolve(getStringFlag(parsed.flags, "cwd") ?? process.cwd());
+  const filePath = resolve(cwd, target);
+  const write = getBoolFlag(parsed.flags, "write");
+
+  const raw = readFileSync(filePath, "utf8");
+  const parsedFlow = parseFlowScript(raw);
+  const formatted = formatFlowScript(parsedFlow);
+
+  if (write) {
+    writeFileSync(filePath, formatted, "utf8");
+  }
+
+  return {
+    exitCode: 0,
+    envelope: {
+      ok: true,
+      data: {
+        flowId: parsedFlow.id,
+        filePath,
+        written: write,
+        script: formatted,
+      },
+    },
+    humanText: write ? `[SIMPLEFLOW][FORMAT] Updated ${filePath}` : formatted,
+  };
+}

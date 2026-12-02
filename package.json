@@ -1,0 +1,52 @@
+{
+  "name": "simpleflow",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "packageManager": "pnpm@10.6.5",
+  "description": "Macro session-level coding agent workflow orchestrator and reusable engineering Lens injection system.",
+  "license": "MIT",
+  "homepage": "https://github.com/Fadelis98/simpleflow-agents#readme",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/Fadelis98/simpleflow-agents.git"
+  },
+  "bugs": {
+    "url": "https://github.com/Fadelis98/simpleflow-agents/issues"
+  },
+  "keywords": [
+    "ai-agents",
+    "coding-agents",
+    "claude-code",
+    "codex",
+    "workflow-orchestration",
+    "human-in-the-loop",
+    "code-review"
+  ],
+  "engines": {
+    "node": ">=22.14.0"
+  },
+  "pnpm": {
+    "onlyBuiltDependencies": [
+      "esbuild"
+    ]
+  },
+  "devDependencies": {
+    "@types/node": "^22.13.10",
+    "typescript": "^5.8.2"
+  },
+  "scripts": {
+    "build": "pnpm -r run build",
+    "typecheck": "pnpm -r run typecheck",
+    "test": "pnpm -r run test",
+    "verify": "./scripts/verify.sh",
+    "verify:json": "./scripts/verify.sh --json",
+    "lint:arch": "./scripts/lint-arch.sh",
+    "lint:arch:self-test": "./scripts/lint-arch.sh --self-test",
+    "hooks:install": "./scripts/install-hooks.sh",
+    "serve": "pnpm --filter @simpleflow/server start",
+    "ui": "node packages/cli/dist/index.js ui",
+    "pack:release": "./scripts/pack-release.sh",
+    "dev:web": "pnpm --filter @simpleflow/web dev"
+  }
+}

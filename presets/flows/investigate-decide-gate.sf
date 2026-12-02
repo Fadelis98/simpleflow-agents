@@ -1,0 +1,64 @@
+# Primitive B — Investigate Unknown Problem & Multi-Lens Decision (Cross-Vendor Exemplar)
+# Demonstrates:
+#   - Macro `frame` node with NO judgment lenses (freezes neutral facts to avoid anchoring reviewers)
+#   - Paired control (`->`) + context (`~>`) fan-out so fresh clean-room reviewers share the frozen brief
+#   - Cross-vendor independent review (`claude` + `codex`) + inline domain Lens composed with preset Lenses
+#   - `synthesize` (`access=none`) preserving disagreement + `decision_gate` multi-round `gateHistory` loop
+# Run `simpleflow doctor --json` first; replace `provider=codex` if only one CLI is installed.
+
+flow investigate-decide-gate "Investigate -> Cross-Vendor Multi-Lens -> Decision Gate"
+desc "Primitive B (Frame & Decide Unknown Problem): neutral factual framing -> cross-vendor independent review -> structured decision synthesis -> Human Gate."
+coding_provider claude
+decision_provider claude
+
+lens decision-framing "Decision Framing" tags=[decision, investigation] desc="Separate verified facts from hypotheses and surface concrete options without deciding for the owner." """
+Strictly separate verified facts (with file paths or evidence), unverified hypotheses, and open design choices.
+Surface concrete options with pros, cons, and reversibility; do NOT silently resolve an undecided architecture choice.
+"""
+
+node frame agent name="Factual Framing" readonly """
+Act as a neutral macro-agent to frame the problem below without modifying any files.
+Inspect relevant repository files, specs, contracts, and tests, and produce a concise (< 6000 chars), self-contained brief containing:
+1. Problem statement & non-goals
+2. Verified current behavior (cite concrete file paths)
+3. Candidate options & affected surfaces
+4. Missing evidence and exact questions requiring a human decision
+
+Do NOT choose an unresolved design option or pre-judge the tradeoffs.
+
+## Task / Problem
+{{input.task}}
+"""
+
+node rev_arch agent name="Architecture & Tradeoff Lens" readonly provider=claude mode=fresh lenses=[decision-framing, abstraction-level-check, tradeoff-over-patching] """
+Independently evaluate the framed brief from an architecture and boundary perspective.
+Identify real constraints, abstraction mismatches, and explicit design options with tradeoffs.
+Do not decide for the human owner.
+"""
+
+node rev_impl agent name="Implementation & Evidence Lens" readonly provider=codex mode=fresh lenses=[decision-framing, contract-drift-and-boundary-check, test-value-curation] """
+Independently verify the framed brief against actual code, tests, and read-only git/test signals in the workspace.
+Report actual runtime behavior, minimal implementation surface, and missing verification evidence.
+"""
+
+node rev_risk agent name="Risk & Failure-Path Lens" readonly provider=codex mode=fresh lenses=[decision-framing, root-cause-and-fail-fast, spec-completeness-audit] """
+Independently stress-test the framed brief for failure modes, recovery/concurrency hazards, scope expansion, and hidden coupling.
+Require concrete trigger conditions and bounded mitigations.
+"""
+
+node synth synthesize name="Decision Synthesis" from=[rev_arch, rev_impl, rev_risk] access=none lenses=[signal-and-impact-calibration, tradeoff-over-patching] """
+Synthesize the independent Lens reports and the framed brief into the SynthesizeResult contract:
+- Put concrete, evidence-backed prerequisites into `actionable`
+- Put competing design options & reviewer disagreements into `tradeoffs` (always fill `conflictSummary`)
+- Put scope/coupling/evidence-gap hazards into `scopeRisks`
+- Put confirmed non-issues into `noopNotes`
+Do not average away disagreement; a recommendation is not a decision.
+"""
+
+node decision_gate gate name="Decision Gate" review=synth actions=[approve_option, re_review, defer, abort] "Review the synthesized decision packet, select adopted items, record your chosen option in humanNote, or request another review round."
+
+frame -> [rev_arch, rev_impl, rev_risk]
+frame ~> [rev_arch, rev_impl, rev_risk, synth] label="Frozen Brief"
+[rev_arch, rev_impl, rev_risk] -> synth -> decision_gate
+decision_gate -> [rev_arch, rev_impl, rev_risk] when="steps.decision_gate.action == 're_review'" max=2 label="Re-review"
+decision_gate ~> [rev_arch, rev_impl, rev_risk, synth] label="Prior Gate Decisions"

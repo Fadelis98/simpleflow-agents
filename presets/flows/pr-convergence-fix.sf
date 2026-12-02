@@ -1,0 +1,61 @@
+# Composite Exemplar 2 (Primitive A + Write-on-Demand) — PR / Candidate Convergence & Targeted Fix
+# Demonstrates:
+#   - Read-only cross-vendor convergence audit FIRST (no speculative writes)
+#   - Matching tools to providers: `codex` (OS read-only sandbox for git diff/tests) + `claude` (Read/Glob/Grep closure audit)
+#   - Human triage decides whether to `accept`, record `evidence_pending`, or trigger targeted `fix_residuals` (write)
+#   - Lightweight `probe` (`allow_noop`) check after targeted fixes before re-reviewing
+# Run `simpleflow doctor --json` first; replace `provider=codex` if only one CLI is installed.
+
+flow pr-convergence-fix "PR Convergence Review -> Triage Gate -> Targeted Residual Fix"
+desc "Composite (A + Write-on-Demand): read-only cross-vendor convergence review -> Human Triage Gate -> optional targeted residual fix + probe -> re-review."
+coding_provider claude
+decision_provider claude
+max_steps 40
+concurrency 4
+
+node rev_contract agent name="Contract & Boundary Audit" readonly provider=codex mode=fresh lenses=[contract-drift-and-boundary-check, spec-completeness-audit] """
+Audit the candidate changes / PR branch in read-only mode (inspect git diff, contracts, and affected call sites).
+Identify contract drift, missing edge cases, or partial acceptance gaps for:
+{{input.task}}
+"""
+
+node rev_reliability agent name="Reliability & Test Audit" readonly provider=codex mode=fresh lenses=[root-cause-and-fail-fast, test-value-curation] """
+Audit error handling, recovery paths, and test signal-to-noise on the candidate changes in read-only mode.
+Distinguish passing verification commands from unverified claims for:
+{{input.task}}
+"""
+
+node rev_closure agent name="Closure & Hygiene Audit" readonly provider=claude mode=fresh lenses=[merge-closure-audit, long-term-health, signal-and-impact-calibration] """
+Audit merge readiness: dead code cleanup, documentation/ADR/Feature Map sync, and residual scope clarity for:
+{{input.task}}
+"""
+
+node synth synthesize name="Convergence Synthesis" from=[rev_contract, rev_reliability, rev_closure] access=none lenses=[signal-and-impact-calibration, tradeoff-over-patching] """
+Consolidate all convergence findings into deduplicated SynthesizeResult buckets:
+- `actionable`: concrete residual defects to fix before merge
+- `tradeoffs`: explicit owner decisions (include `conflictSummary` on disagreements)
+- `scopeRisks`: residual follow-ups or missing runtime/canary evidence
+- `noopNotes`: already-clean areas needing no changes
+"""
+
+node triage_gate gate name="Convergence Triage Gate" review=synth actions=[accept, fix_residuals, re_review, evidence_pending, abort] "Select residual items to fix and choose fix_residuals, or close cleanly with accept / evidence_pending / abort."
+
+node fix_residuals agent name="Fix Selected Residuals" provider=claude access=write mode=resume from=fix_residuals lenses=[root-cause-and-fail-fast, merge-closure-audit] """
+Address ONLY the residual items selected at the Convergence Triage Gate and follow human guidance strictly.
+Run focused verification and report exact commands, results, and any remaining follow-ups.
+Task: {{input.task}}
+"""
+
+node verify_probe probe name="Residual Fix Probe" readonly provider=claude lenses=[merge-closure-audit] """
+Verify that the targeted residual fix cleanly addressed the selected items without introducing scope creep or stale docs.
+Respond starting with `NO_OP:` if ready for re-review.
+"""
+
+[rev_contract, rev_reliability, rev_closure] -> synth -> triage_gate
+triage_gate -> fix_residuals when="steps.triage_gate.action == 'fix_residuals'" max=3 label="Fix Residuals"
+fix_residuals -> verify_probe -> [rev_contract, rev_reliability, rev_closure]
+triage_gate -> [rev_contract, rev_reliability, rev_closure] when="steps.triage_gate.action == 're_review'" max=2 label="Re-review"
+
+synth ~> fix_residuals label="Convergence Findings"
+fix_residuals ~> [rev_contract, rev_reliability, rev_closure] label="Fix Summary"
+triage_gate ~> [rev_contract, rev_reliability, rev_closure, synth, fix_residuals] label="Triage History"

@@ -1,0 +1,10 @@
+#!/usr/bin/env bash
+set -euo pipefail
+ROOT="$(git rev-parse --show-toplevel)"
+cd "$ROOT"
+
+if git diff --cached --name-only | grep -qx "scripts/lint_arch.py"; then
+  ./scripts/lint-arch.sh --self-test
+fi
+
+./scripts/verify.sh

@@ -1,0 +1,15 @@
+id: test-value-curation
+name: Test Value Curation
+tags:
+  - testing
+  - review
+description: Prune brittle tests coupled to internal implementation details and retain high-value tests guarding domain invariants and public contracts.
+i18n:
+  zh-CN:
+    name: 测试长期价值治理
+    description: 剔除绑死实现细节的一次性测试，保留真正护航领域不变量与契约的长期测试。
+prompt: |
+  Audit the test design and changes for long-term signal-to-noise value:
+  1. Which tests merely mirror internal implementation steps (breaking on benign refactors and slowing regression suites)?
+  2. Which tests protect unbreakable external contracts, boundary conditions, error paths, and state-machine invariants?
+  3. Call out low-value tests to trim/merge and genuinely missing high-value contract tests.

@@ -1,0 +1,48 @@
+{
+  "id": "gate-revise-approve",
+  "description": "Graph implement -> parallel review -> synth -> gate -> revise_resume + saveNoteAsLens -> approve loop.",
+  "flow": "implement-review-gate",
+  "input": { "task": "Implement deterministic validation module" },
+  "extraLenses": ["long-term-health"],
+  "inject": "Keep public surface minimal.",
+  "steps": [
+    {
+      "action": "start",
+      "expectStatus": "WAITING_HUMAN",
+      "expectGateStep": "human_gate",
+      "expectIteration": 1,
+      "expectCompletedSteps": ["implement", "rev_arch", "rev_health", "rev_spec", "synth"],
+      "expectNotExecutedSteps": ["revise_resume", "revise_fresh"],
+      "expectSynthVerdict": "NEEDS_HUMAN_TRADEOFF"
+    },
+    {
+      "action": "resume",
+      "decision": {
+        "action": "revise_resume",
+        "selectedItemIds": ["F1"],
+        "humanNote": "Keep stateless per-call read; fix boundary validation only.",
+        "saveNoteAsLens": {
+          "id": "golden-stateless-lens",
+          "name": "Golden Stateless Principle",
+          "tags": ["architecture"]
+        }
+      },
+      "expectStatus": "WAITING_HUMAN",
+      "expectIteration": 2,
+      "expectCompletedSteps": ["revise_resume", "synth"],
+      "expectNotExecutedSteps": ["revise_fresh"],
+      "expectVisitCount": { "implement": 1, "revise_resume": 1, "synth": 2 },
+      "expectSavedLensId": "golden-stateless-lens",
+      "expectSynthVerdict": "PASS"
+    },
+    {
+      "action": "resume",
+      "decision": {
+        "action": "approve",
+        "selectedItemIds": []
+      },
+      "expectStatus": "COMPLETED",
+      "expectCompletedSteps": ["human_gate"]
+    }
+  ]
+}

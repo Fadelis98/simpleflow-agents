@@ -1,0 +1,17 @@
+id: merge-closure-audit
+name: Merge Closure & Hygiene Audit
+tags:
+  - governance
+  - closure
+  - review
+description: Verify clean delivery closure—dead code removed, docs/ADRs/Feature Map/verification scripts synchronized, and no stale drafts left behind.
+i18n:
+  zh-CN:
+    name: 合并闭环与清理同步审视
+    description: 核对交付收尾是否彻底：旧代码与废弃测试是否清理、文档/Feature Map/ADR/验收脚本是否同步、无过时草稿残留。
+prompt: |
+  Audit whether this delivery can merge cleanly without trailing debris:
+  1. Cleanup completeness: Have dead code, unused exports, temporary scaffolding, and one-off throwaway tests been removed?
+  2. Record synchronization: Do the Feature Map, ADRs, verification scripts, and user-facing docs match all new or changed commands, contracts, and behaviors without drift?
+  3. Disciplined follow-ups: Are known non-blocking tradeoffs or next-phase items explicitly categorized rather than left as cryptic TODOs?
+  If closure and documentation are fully synchronized, respond starting with NO_OP.

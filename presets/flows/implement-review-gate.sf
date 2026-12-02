@@ -1,0 +1,77 @@
+# Primitive C — Build Known Spec -> Multi-Lens Review -> Bounded Auto-Convergence Loop -> Human Gate
+# Demonstrates:
+#   - Write -> independent read-only 3-lens fan-out -> `synthesize`
+#   - Resilient incremental convergence loop (`when="verdict == 'MINOR_FIX' && visits.synth <= 5"`, `max=5`)
+#   - `probe` lightweight sanity check (`NO_OP` short-circuit) after `auto_fix`
+#   - Automatic escalation to `human_gate` on `PASS`, `NEEDS_HUMAN_TRADEOFF`, `MAJOR_REWORK`, or loop cap
+# Uses default providers so single-CLI and `--provider mock` work out of the box.
+
+flow implement-review-gate "Implement -> Auto-Review Loop -> Human Gate"
+desc "Primitive C (Build & Converge Known Spec): implementation -> 3-lens read-only review -> bounded auto-fix + probe loop on MINOR_FIX -> Human Gate acceptance & revision."
+
+node implement agent name="Initial Implement" mode=fresh lenses=[abstraction-level-check] """
+Execute the requested engineering task cleanly in the target workspace and run focused verification checks:
+{{input.task}}
+"""
+
+node rev_arch agent name="Architecture Review" readonly lenses=[abstraction-level-check, tradeoff-over-patching] """
+Independently review the current implementation (git diff and modified files) for architectural soundness, abstraction boundaries, and real defects.
+Task context: {{input.task}}
+"""
+
+node rev_health agent name="Health & Test Review" readonly lenses=[long-term-health, test-value-curation, root-cause-and-fail-fast] """
+Independently review the current implementation for maintainability, fail-fast error handling, and high-value test coverage.
+Task context: {{input.task}}
+"""
+
+node rev_spec agent name="Spec Completeness Review" readonly lenses=[spec-completeness-audit, merge-closure-audit] """
+Independently audit the current implementation for requirement completeness, edge cases, and doc/contract synchronization.
+Task context: {{input.task}}
+"""
+
+node synth synthesize name="Synthesize Findings" from=[rev_arch, rev_health, rev_spec] access=none lenses=[tradeoff-over-patching, signal-and-impact-calibration] """
+Merge the three independent reviews into deduplicated SynthesizeResult buckets:
+actionable, tradeoffs (include conflictSummary if reviewers disagree), scopeRisks, and noopNotes.
+Use verdict='MINOR_FIX' ONLY when actionable fixes are objective and unambiguous without human tradeoffs.
+"""
+
+node auto_fix agent name="Continue & Fix Actionable Findings" mode=resume from=[auto_fix, implement] lenses=[root-cause-and-fail-fast, tradeoff-over-patching] """
+Continue from your previous coding session to fix the objective actionable findings in the synthesized review and finish any remaining incomplete work within approved scope.
+Do not expand scope or resolve human tradeoffs on your own. Re-run focused tests before handing back.
+Task: {{input.task}}
+"""
+
+node quick_probe probe name="Post-Fix Sanity Probe" readonly lenses=[abstraction-level-check] """
+Quickly check whether the auto-fix stayed within bounds and introduced no obvious regressions or defensive bloat.
+Respond starting with `NO_OP:` if the fix is clean.
+"""
+
+node human_gate gate name="Human Gate" review=synth actions=[approve, revise_resume, revise_fresh, re_review, abort] "Review the synthesized findings, select items to adopt, and choose approve, revise_resume, revise_fresh, re_review, or abort."
+
+node revise_resume agent name="Revise (Resume)" mode=resume from=[revise_resume, auto_fix, implement] lenses=[tradeoff-over-patching] """
+Continue from your previous session and address ONLY the approved Human Gate items and guidance.
+Task: {{input.task}}
+"""
+
+node revise_fresh agent name="Revise (Fresh)" mode=fresh lenses=[abstraction-level-check, tradeoff-over-patching] """
+Start from a clean context and revise the implementation based strictly on the Human Gate decision, selected findings, and synthesized summary.
+Task: {{input.task}}
+"""
+
+implement -> [rev_arch, rev_health, rev_spec]
+[rev_arch, rev_health, rev_spec] -> synth
+
+# Bounded automatic convergence for objective fixes (escalates to human_gate once visits.synth > 5)
+synth -> auto_fix when="steps.synth.data.verdict == 'MINOR_FIX' && visits.synth <= 5" max=5 label="Auto-fix Minor"
+auto_fix -> quick_probe -> [rev_arch, rev_health, rev_spec]
+
+# Human Gate for PASS acceptance, tradeoffs, major rework, or auto-fix cap reached
+synth -> human_gate when="steps.synth.data.verdict != 'MINOR_FIX' || visits.synth > 5" label="Human Gate"
+human_gate -> revise_resume when="steps.human_gate.action == 'revise_resume'" max=3 label="Resume Revise"
+human_gate -> revise_fresh when="steps.human_gate.action == 'revise_fresh'" max=3 label="Fresh Revise"
+human_gate -> [rev_arch, rev_health, rev_spec] when="steps.human_gate.action == 're_review'" max=3 label="Re-review"
+revise_resume -> [rev_arch, rev_health, rev_spec]
+revise_fresh -> [rev_arch, rev_health, rev_spec]
+
+synth ~> [auto_fix, revise_resume, revise_fresh] label="Synthesized Review"
+human_gate ~> [rev_arch, rev_health, rev_spec, synth] label="Prior Gate Decisions"

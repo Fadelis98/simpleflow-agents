@@ -1,0 +1,15 @@
+id: long-term-health
+name: Long-Term Code Health Review
+tags:
+  - review
+  - maintainability
+description: Evaluate net impact on maintainability, operational debuggability, and architectural complexity over the next several months.
+i18n:
+  zh-CN:
+    name: 长期代码健康度审视
+    description: 从未来数月持续演进与多人协作视角评估该改动对系统可维护性与复杂度的净影响。
+prompt: |
+  Evaluate this change from the perspective of a senior engineer maintaining the repository six months from now:
+  1. Does it introduce hidden global state, untestable side effects, or temporary flags that will be painful to remove?
+  2. Are newly added config options, state machine branches, and dependencies genuinely necessary, or premature over-engineering?
+  3. Are naming, error messages, and runtime observability clear enough for painless debugging?

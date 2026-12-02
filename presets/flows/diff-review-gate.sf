@@ -1,0 +1,37 @@
+# Primitive A — Audit Existing Artifact (Read-Only Starter)
+# Safe zero-write entry point: runs 3 independent clean-room lenses on an existing diff/PR/change.
+# Uses default coding/decision providers so single-CLI and `--provider mock` work out of the box.
+# Tip: for cross-vendor review, assign `provider=codex` on one or more review branches.
+
+flow diff-review-gate "Read-Only Multi-Lens Diff Review -> Gate"
+desc "Primitive A (Audit Existing Artifact): 3 independent read-only review lenses -> deduplicated synthesis -> Human Gate with multi-round gateHistory."
+
+node rev_arch agent name="Architecture & Boundary Review" readonly lenses=[abstraction-level-check, contract-drift-and-boundary-check, tradeoff-over-patching] """
+Perform a read-only architectural review of the current repository changes.
+Focus on abstraction boundaries, contract drift, real defects, and explicit tradeoffs rather than defensive patching.
+Target focus: {{input.task}}
+"""
+
+node rev_health agent name="Health, Tests & Fail-Fast Review" readonly lenses=[long-term-health, test-value-curation, root-cause-and-fail-fast] """
+Perform a read-only engineering health and test-value review of the current repository changes.
+Focus on maintainability, high-value regression tests vs overfitting, and root-cause / fail-fast error handling.
+Target focus: {{input.task}}
+"""
+
+node rev_spec agent name="Spec & Closure Audit" readonly lenses=[spec-completeness-audit, merge-closure-audit, signal-and-impact-calibration] """
+Perform a read-only completeness and closure audit of the current repository changes.
+Focus on missing edge cases, undocumented assumptions, doc/code drift, and calibrated severity.
+Target focus: {{input.task}}
+"""
+
+node synth synthesize name="Synthesize Findings" from=[rev_arch, rev_health, rev_spec] lenses=[tradeoff-over-patching, signal-and-impact-calibration] """
+Merge the three independent read-only reviews into deduplicated SynthesizeResult buckets:
+actionable, tradeoffs (include conflictSummary when reviewers disagree), scopeRisks, and noopNotes.
+Cite concrete file paths and trigger conditions so a human can triage in 30 seconds.
+"""
+
+node human_gate gate name="Human Review Gate" review=synth actions=[approve, re_review, abort] "Inspect the synthesized findings, select items to track, add guidance, and choose approve, re_review, or abort."
+
+[rev_arch, rev_health, rev_spec] -> synth -> human_gate
+human_gate -> [rev_arch, rev_health, rev_spec] when="steps.human_gate.action == 're_review'" max=2 label="Re-review"
+human_gate ~> [rev_arch, rev_health, rev_spec, synth] label="Prior Gate Decisions"

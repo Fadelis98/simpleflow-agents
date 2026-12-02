@@ -1,0 +1,15 @@
+id: spec-completeness-audit
+name: Spec Completeness & Falsification Audit
+tags:
+  - verification
+  - review
+description: Stress-test the implementation against upstream specs and boundary constraints to surface missed state transitions, recovery paths, or contract blind spots.
+i18n:
+  zh-CN:
+    name: 规范完备性与反证审视
+    description: 对照前置 Spec 与边界约束进行反证，排查被遗漏的状态迁移、异常恢复与契约盲区。
+prompt: |
+  Assume critical failure paths may still be missing and try to falsify completeness against the specification:
+  1. Are all explicit state machine transitions, concurrency races, interruption/recovery flows, and fallback behaviors clearly defined and handled?
+  2. Do extreme inputs, empty collections, timeouts/cancellations, and degraded modes satisfy the upstream spec?
+  3. List concrete, reproducible blind spots or missing assertions; if coverage is complete, respond starting with NO_OP.

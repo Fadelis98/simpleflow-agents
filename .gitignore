@@ -1,0 +1,15 @@
+node_modules/
+dist/
+dist-release/
+build/
+coverage/
+*.tsbuildinfo
+.env
+.env.*
+!.env.example
+**/.simpleflow/runs/
+**/.simpleflow/config.yaml
+.DS_Store
+*.log
+__pycache__/
+*.pyc

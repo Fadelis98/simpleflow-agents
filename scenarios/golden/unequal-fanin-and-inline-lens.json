@@ -1,0 +1,15 @@
+{
+  "id": "unequal-fanin-and-inline-lens",
+  "description": "Unequal-length fan-out/fan-in deferral (synth waits for slow_b) with inline portable lens.",
+  "script": "flow unequal-fanin \"Unequal Fan-In & Inline Lens\"\n\nlens portable-check \"Portable Check\" tags=[audit] \"Verify zero external side effects.\"\n\nnode start agent lenses=[portable-check] \"Prepare task\"\nnode fast agent readonly \"Fast check\"\nnode slow_a agent readonly \"Slow stage A\"\nnode slow_b agent readonly \"Slow stage B\"\nnode join synthesize from=[fast, slow_b]\n\nstart -> [fast, slow_a]\nslow_a -> slow_b\n[fast, slow_b] -> join\n",
+  "input": { "task": "Test fan-in barrier" },
+  "steps": [
+    {
+      "action": "start",
+      "expectStatus": "COMPLETED",
+      "expectCompletedSteps": ["start", "fast", "slow_a", "slow_b", "join"],
+      "expectVisitCount": { "join": 1 },
+      "expectExecutionOrder": ["start", "fast", "slow_a", "slow_b", "join"]
+    }
+  ]
+}
