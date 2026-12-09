@@ -4,7 +4,5 @@ export * from "./mock.js";
 export * from "./claude.js";
 export * from "./codex.js";
 export * from "./pi.js";
-export * from "./openai.js";
-export * from "./anthropic.js";
-export * from "./gemini.js";
+export * from "./antigravity.js";
 export * from "./registry.js";

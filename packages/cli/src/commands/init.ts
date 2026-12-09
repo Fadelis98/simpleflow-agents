@@ -55,9 +55,11 @@ export function handleInit(parsed: ParsedArgs): { exitCode: number; envelope: Cl
   const existingScopedRaw = loadScopedRawConfig(cwd, { scope, homeDir: probe.simpleflowHome });
   const existingScopedParsed = SimpleFlowConfigSchema.parse(existingScopedRaw);
 
-  const codingProvider = getStringFlag(parsed.flags, "provider") ?? probe.recommended.codingProvider;
+  const explicitProvider = getStringFlag(parsed.flags, "provider");
+  const codingProvider = explicitProvider ?? probe.recommended.codingProvider;
   const decisionProvider =
-    getStringFlag(parsed.flags, "decision-provider") ?? probe.recommended.decisionProvider;
+    getStringFlag(parsed.flags, "decision-provider") ??
+    (explicitProvider ? codingProvider : probe.recommended.decisionProvider);
 
   const knownProviders = new Set<string>([
     ...Object.keys(buildDefaultProviderConfigs()),
@@ -114,7 +116,7 @@ export function handleInit(parsed: ParsedArgs): { exitCode: number; envelope: Cl
   }
   if (codingProvider === "mock") {
     hints.push(
-      "Initialized with 'mock' provider. Install claude/codex/pi or pass --provider <id> once available."
+      "Initialized with 'mock' provider. Install claude/codex/pi/agy or pass --provider <id> once available."
     );
   } else {
     hints.push(

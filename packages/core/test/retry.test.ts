@@ -2,9 +2,22 @@ import assert from "node:assert/strict";
 import { chmodSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import test from "node:test";
+import test, { after, before } from "node:test";
 import { SimpleFlowRunner } from "../src/engine/index.js";
 import { CodexCliDriver, spawnStreamingCli } from "../src/providers/index.js";
+
+let prevHome: string | undefined;
+let testHome: string;
+before(() => {
+  prevHome = process.env.SIMPLEFLOW_HOME;
+  testHome = mkdtempSync(join(tmpdir(), "sf-test-home-"));
+  process.env.SIMPLEFLOW_HOME = testHome;
+});
+after(() => {
+  if (prevHome === undefined) delete process.env.SIMPLEFLOW_HOME;
+  else process.env.SIMPLEFLOW_HOME = prevHome;
+  rmSync(testHome, { recursive: true, force: true });
+});
 
 const FANOUT_FLOW = `
 flow retry-fanout "Retry Fanout Test"
@@ -190,6 +203,105 @@ test("spawnStreamingCli: idleTimeoutMs kills silent process while letting active
     });
     assert.equal(okRes.exitCode, 0);
     assert.match(okRes.stdout, /tick 4/);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("empty-output fail-fast: executeAgent empty branch fails run before synth and retryRun reuses completed siblings", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "sf-empty-agent-"));
+  try {
+    const flowScript = `
+flow three-vendor-empty "Three Branch Empty Output Fail-Fast"
+coding_provider mock
+decision_provider mock
+concurrency 1
+
+node rev_a agent readonly "Review A"
+node rev_b agent readonly "Review B"
+node rev_empty agent readonly "Review Empty"
+node synth synthesize from=[rev_a, rev_b, rev_empty] "Synthesize 3-vendor reviews"
+
+[rev_a, rev_b, rev_empty] -> synth
+`;
+    const events: string[] = [];
+    const runner = new SimpleFlowRunner(dir);
+    const failed = await runner.startRun({
+      script: flowScript,
+      cwd: dir,
+      mockScript: {
+        rev_empty: { text: "   \n  " },
+      },
+      onEvent: (evt) => {
+        if (evt.type === "step.failed") events.push(`${evt.type}:${evt.stepId}:${evt.error}`);
+      },
+    });
+
+    assert.equal(failed.status, "FAILED");
+    assert.match(failed.error ?? "", /Step 'rev_empty' \(provider 'mock'\) returned an empty response\./);
+    assert.equal(failed.steps.rev_a?.status, "COMPLETED");
+    assert.equal(failed.steps.rev_b?.status, "COMPLETED");
+    assert.equal(failed.steps.rev_empty?.status, "FAILED");
+    assert.match(failed.steps.rev_empty?.error ?? "", /Step 'rev_empty' \(provider 'mock'\) returned an empty response\./);
+    assert.equal(failed.steps.synth, undefined, "downstream synthesize must NOT execute when an upstream branch returned empty");
+    assert.ok(events.some((e) => e.startsWith("step.failed:rev_empty:")));
+
+    const plan = runner.planRetry(failed.runId);
+    assert.deepEqual(plan.reusedNodeIds, ["rev_a", "rev_b"]);
+    assert.deepEqual(
+      plan.retryNodes.map((n) => n.node.id),
+      ["rev_empty"]
+    );
+
+    const revAStartedBefore = failed.steps.rev_a?.startedAt;
+    const revBStartedBefore = failed.steps.rev_b?.startedAt;
+    const recovered = await runner.retryRun(failed.runId, { mockScript: {} });
+
+    assert.equal(recovered.status, "COMPLETED");
+    assert.equal(recovered.steps.rev_a?.startedAt, revAStartedBefore, "rev_a must be reused");
+    assert.equal(recovered.steps.rev_b?.startedAt, revBStartedBefore, "rev_b must be reused");
+    assert.equal(recovered.steps.rev_empty?.status, "COMPLETED");
+    assert.equal(recovered.steps.synth?.status, "COMPLETED");
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("empty-output fail-fast: executeSynthesize empty response fails run instead of completing", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "sf-empty-synth-"));
+  try {
+    const flowScript = `
+flow empty-synth "Empty Synthesize Fail-Fast"
+coding_provider mock
+decision_provider mock
+
+node rev agent readonly "Review"
+node synth synthesize from=[rev] "Synthesize"
+rev -> synth
+`;
+    const failedEvents: string[] = [];
+    const runner = new SimpleFlowRunner(dir);
+    const failed = await runner.startRun({
+      script: flowScript,
+      cwd: dir,
+      mockScript: {
+        synth: { text: "" },
+      },
+      onEvent: (evt) => {
+        if (evt.type === "step.failed") failedEvents.push(`${evt.stepId}:${evt.error}`);
+      },
+    });
+
+    assert.equal(failed.status, "FAILED");
+    assert.equal(failed.steps.rev?.status, "COMPLETED");
+    assert.equal(failed.steps.synth?.status, "FAILED");
+    assert.match(failed.steps.synth?.error ?? "", /Step 'synth' \(provider 'mock'\) returned an empty response\./);
+    assert.match(failed.error ?? "", /Step 'synth' \(provider 'mock'\) returned an empty response\./);
+    assert.ok(failedEvents.some((e) => e.startsWith("synth:")));
+
+    const recovered = await runner.retryRun(failed.runId, { mockScript: {} });
+    assert.equal(recovered.status, "COMPLETED");
+    assert.equal(recovered.steps.synth?.status, "COMPLETED");
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }

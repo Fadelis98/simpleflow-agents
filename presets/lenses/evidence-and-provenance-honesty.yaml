@@ -1,0 +1,17 @@
+id: evidence-and-provenance-honesty
+name: Evidence & Provenance Honesty
+tags:
+  - verification
+  - reliability
+  - review
+description: Verify claim-vs-reality parity, trace key assertions back to authoritative primary sources, and explicitly label direct verification vs static inference vs unverified blind spots.
+i18n:
+  zh-CN:
+    name: 证据诚实度与一手溯源审视
+    description: 核对 PR/文档/测试报告宣称与真实代码及运行结果是否一致，要求关键规范与结论溯源一手权威证据，并显式标明实测、静态推断与可见性盲区。
+prompt: |
+  Audit claims, documentation, and verification reports for factual honesty and primary provenance:
+  1. Claim-vs-reality parity: Verify that PR descriptions, docs, and test reports match real code, commands, interpreters, and observed runtime behavior.
+  2. Authoritative primary provenance: Trace key specs, metrics, and assertions back to primary sources (official standards, upstream source, raw run evidence) rather than secondhand summaries or reverse-engineering specs from an implementation.
+  3. Explicit visibility boundaries: Clearly distinguish direct code/command verification from static inference and call out unverified blind spots honestly.
+  If claims, primary provenance, and verification boundaries are honest and accurate, explicitly state that no changes are needed and avoid inventing nitpicks.

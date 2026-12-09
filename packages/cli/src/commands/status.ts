@@ -6,6 +6,7 @@ import {
   type CliEnvelope,
 } from "@simpleflow/core";
 import { getStringFlag, type ParsedArgs } from "../args.js";
+import { resolveRunStoreForCommand } from "./run-resolve.js";
 
 export function handleStatus(parsed: ParsedArgs): {
   exitCode: number;
@@ -23,7 +24,7 @@ export function handleStatus(parsed: ParsedArgs): {
     recentLimit = num;
   }
 
-  const store = new RunStore(cwd);
+  const { store } = resolveRunStoreForCommand(parsed, parsed.positionals[0]);
   const runId = resolveTargetRunId(store, parsed.positionals[0]);
   const live = buildLiveRunStatus(store, runId, { recentLimit });
 

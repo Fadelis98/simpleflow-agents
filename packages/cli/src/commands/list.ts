@@ -9,25 +9,31 @@ import { getStringFlag, type ParsedArgs } from "../args.js";
 
 export function handleList(parsed: ParsedArgs): { exitCode: number; envelope: CliEnvelope; humanText: string } {
   const cwd = resolve(getStringFlag(parsed.flags, "cwd") ?? process.cwd());
+  const packFilter = getStringFlag(parsed.flags, "pack");
   const scope = parsed.positionals[0] ?? "all";
   if (!["all", "flows", "lenses", "runs"].includes(scope)) {
     throw new Error(`Invalid list target '${scope}'. Use one of: flows, lenses, runs, all.`);
   }
 
-  const flows = scope === "all" || scope === "flows" ? loadFlows({ cwd }) : undefined;
-  const lenses = scope === "all" || scope === "lenses" ? loadLenses({ cwd }) : undefined;
+  const allFlows = scope === "all" || scope === "flows" ? loadFlows({ cwd }) : undefined;
+  const allLenses = scope === "all" || scope === "lenses" ? loadLenses({ cwd }) : undefined;
+  const flows = packFilter ? allFlows?.filter((f) => f.pack === packFilter) : allFlows;
+  const lenses = packFilter ? allLenses?.filter((l) => l.pack === packFilter) : allLenses;
   const runs = scope === "all" || scope === "runs" ? new RunStore(cwd).listRuns() : undefined;
+
+  const formatScope = (source?: string, pack?: string) =>
+    pack ? `${source ?? "preset"}:${pack}` : (source ?? "preset");
 
   const lines: string[] = [];
   if (flows) {
     lines.push(`Flows (${flows.length}):`);
-    for (const f of flows) lines.push(`  - ${f.id} [${f.source ?? "preset"}]: ${f.name}`);
+    for (const f of flows) lines.push(`  - ${f.id} [${formatScope(f.source, f.pack)}]: ${f.name}`);
   }
   if (lenses) {
     lines.push(`Lenses (${lenses.length}):`);
     for (const l of lenses) {
       const desc = l.description ? ` — ${l.description}` : "";
-      lines.push(`  - ${l.id} [${l.source ?? "preset"}] (${l.tags.join(", ")})${desc}`);
+      lines.push(`  - ${l.id} [${formatScope(l.source, l.pack)}] (${l.tags.join(", ")})${desc}`);
     }
   }
   if (runs) {
@@ -40,7 +46,7 @@ export function handleList(parsed: ParsedArgs): { exitCode: number; envelope: Cl
     envelope: {
       ok: true,
       data: {
-        flows: flows?.map((f) => ({ id: f.id, name: f.name, source: f.source, description: f.description })),
+        flows: flows?.map((f) => ({ id: f.id, name: f.name, source: f.source, ...(f.pack ? { pack: f.pack } : {}), description: f.description })),
         lenses: lenses?.map((l) => ({
           id: l.id,
           name: l.name,
@@ -48,6 +54,7 @@ export function handleList(parsed: ParsedArgs): { exitCode: number; envelope: Cl
           description: l.description,
           ...(l.i18n ? { i18n: l.i18n } : {}),
           source: l.source,
+          ...(l.pack ? { pack: l.pack } : {}),
         })),
         runs: runs?.map((r) => ({ runId: r.runId, flowId: r.flowId, status: r.status, updatedAt: r.updatedAt })),
       },

@@ -17,18 +17,40 @@ import {
 } from "../contracts/index.js";
 import { extractReferencedInputKeys } from "../dsl/index.js";
 import type { ExprContext } from "../expr.js";
+import { captureGitWorkspaceState, type GitWorkspaceSnapshotResult } from "../providers/index.js";
 import type { RunStore } from "../store/index.js";
 
-export function buildExprContext(state: RunState): ExprContext {
+export function buildVisitsMap(
+  nodeVisitCounts: Record<string, number> | undefined,
+  flow?: Pick<Flow, "nodes">
+): Record<string, number> {
+  const visits: Record<string, number> = {};
+  if (flow) {
+    for (const node of flow.nodes) {
+      visits[node.id] = nodeVisitCounts?.[node.id] ?? 0;
+    }
+  }
+  if (nodeVisitCounts) {
+    for (const [id, count] of Object.entries(nodeVisitCounts)) {
+      visits[id] = count;
+    }
+  }
+  return visits;
+}
+
+export function buildExprContext(state: RunState, flow?: Flow): ExprContext {
+  const packName = flow?.pack ?? state.flowPack;
+  const packResources = flow?.resourcesDir ?? state.flowResourcesDir ?? "";
   return {
-    input: state.input,
+    input: state.input ?? {},
     state: {
       runId: state.runId,
       flowId: state.flowId,
       status: state.status,
     },
     steps: state.steps,
-    visits: state.cursor.nodeVisitCounts ?? {},
+    visits: buildVisitsMap(state.cursor.nodeVisitCounts, flow),
+    ...(packName ? { pack: { name: packName, resources: packResources } } : {}),
   };
 }
 
@@ -239,6 +261,8 @@ export interface DryRunStepSummary {
   reviewFrom?: string;
   routedActions?: string[];
   terminalActions?: string[];
+  cmd?: string[];
+  sha256?: string;
 }
 
 export function describeDriverAccessEffect(driverKind: string | undefined, access: NodeAccess | undefined): string | undefined {
@@ -246,18 +270,24 @@ export function describeDriverAccessEffect(driverKind: string | undefined, acces
   switch (driverKind) {
     case "claude":
       if (access === "none") return "claude: zero tools (--tools \"\" --strict-mcp-config)";
-      if (access === "readonly") return "claude: Read,Glob,Grep only (no Bash/MCP)";
+      if (access === "readonly") return "claude: Read,Glob,Grep,Bash (strict MCP, best-effort readonly)";
       return "claude: full workspace write + tools";
     case "codex":
-      if (access === "readonly") return "codex: OS sandbox read-only (-s read-only)";
-      return "codex: OS sandbox workspace-write (-s workspace-write; .git is read-only)";
+      if (access === "readonly") return "codex: OS sandbox read-only (-s read-only, approval_policy=never)";
+      return "codex: OS sandbox workspace-write (-s workspace-write, approval_policy=never; .git is read-only)";
     case "pi":
-      if (access === "readonly") return "pi: best-effort readonly (no OS sandbox)";
+      if (access === "none") return "pi: zero tools (--no-tools)";
+      if (access === "readonly") return "pi: read,bash,grep,find,ls (best-effort readonly)";
       return "pi: workspace write + tools";
+    case "antigravity":
+      if (access === "none") return "antigravity: --settings deny all tools (best-effort no-edit)";
+      if (access === "readonly")
+        return "antigravity: --settings allow read_file,command; deny write_file,edit_file (+ linked worktree git-dir RO; best-effort readonly)";
+      return "antigravity: --mode auto workspace write + tools";
     case "mock":
       return `mock: simulated ${access}`;
     default:
-      return `${driverKind}: stateless API (no workspace tools)`;
+      return `${driverKind}: cli (${access})`;
   }
 }
 
@@ -312,14 +342,15 @@ export function collectDryRunSteps(
   return flow.nodes.map((node) => {
     const override = defaults?.stepOverrides?.[node.id];
     const effectiveProvider =
-      node.kind === "gate"
+      node.kind === "gate" || node.kind === "check"
         ? undefined
         : override?.provider ??
           node.provider ??
           (node.kind === "synthesize" ? defaults?.decisionProvider : defaults?.codingProvider);
-    const effectiveAccess = node.kind === "gate" ? undefined : resolveEffectiveAccess(node, override);
+    const effectiveAccess =
+      node.kind === "gate" || node.kind === "check" ? undefined : resolveEffectiveAccess(node, override);
     let driverKind: string | undefined;
-    if (node.kind !== "gate" && effectiveProvider) {
+    if (node.kind !== "gate" && node.kind !== "check" && effectiveProvider) {
       const driver = validateProvider(effectiveProvider);
       driverKind = driver.kind;
       if (effectiveAccess) {
@@ -335,6 +366,17 @@ export function collectDryRunSteps(
     const inputRefs = [...extractReferencedInputKeys(node.prompt), ...extractReferencedInputKeys(node.inject)];
     const uniqueInputRefs = [...new Set(inputRefs)];
 
+    if (node.kind === "check") {
+      return {
+        id: node.id,
+        type: node.kind,
+        ...(node.cmd ? { cmd: node.cmd } : {}),
+        ...(node.sha256 ? { sha256: node.sha256 } : {}),
+        ...(contextInputs.length > 0 ? { contextInputs } : {}),
+        ...(uniqueInputRefs.length > 0 ? { inputRefs: uniqueInputRefs } : {}),
+      };
+    }
+
     if (node.kind === "gate") {
       const { routedActions, terminalActions } = classifyGateActions(flow, node);
       const reviewFrom = resolveGateReviewSource(flow, node);
@@ -348,8 +390,7 @@ export function collectDryRunSteps(
       };
     }
 
-    const sessionMode =
-      node.kind === "synthesize" ? "fresh" : (node.session_mode ?? (node.kind === "probe" ? "resume" : "fresh"));
+    const sessionMode = node.kind === "synthesize" ? "fresh" : (node.session_mode ?? "fresh");
     const accessEffect = describeDriverAccessEffect(driverKind, effectiveAccess);
 
     return {
@@ -380,4 +421,26 @@ export function resolveSessionSource(
     .sort((a, b) => (b.completedAt ?? b.startedAt).localeCompare(a.completedAt ?? a.startedAt));
   const best = matches[0];
   return best ? { sessionId: best.sessionId, resumeSummary: best.outputText } : {};
+}
+
+export async function verifyDriverResult(
+  node: FlowNode,
+  providerId: string,
+  text: string | undefined,
+  readonly: boolean,
+  gitBefore: GitWorkspaceSnapshotResult | null,
+  cwd: string
+): Promise<void> {
+  if (!text || !text.trim()) {
+    throw new Error(`Step '${node.id}' (provider '${providerId}') returned an empty response.`);
+  }
+  if (readonly && gitBefore?.status === "ok") {
+    const gitAfter = await captureGitWorkspaceState(cwd);
+    if (gitAfter.status === "ok" && gitAfter.snapshot !== gitBefore.snapshot) {
+      throw new Error(`Readonly guard violated on node '${node.id}': workspace dirty state changed.`);
+    }
+    if (gitAfter.status === "error") {
+      throw new Error(`Readonly guard failed to inspect git state on node '${node.id}': ${gitAfter.message}`);
+    }
+  }
 }

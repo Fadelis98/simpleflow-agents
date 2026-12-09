@@ -5,61 +5,249 @@ import {
   type Flow,
   type FlowEdge,
   type FlowEdgeKind,
+  type FlowGroup,
   type FlowNode,
   type FlowNodeKind,
   type FlowNodePosition,
 } from "@simpleflow/core/contracts";
+import { detectLayoutBackEdges, type NodeSize } from "./edgeRouting.js";
 
 export const NODE_WIDTH = 268;
 export const NODE_HEIGHT = 118;
+export const GROUP_PAD_X = 20;
+export const GROUP_HEADER_HEIGHT = 36;
+export const GROUP_PAD_TOP = 12;
+export const GROUP_PAD_BOTTOM = 20;
+export const GROUP_INNER_GAP = 24;
 
 export type LayoutDirection = "TB" | "LR";
+export type { NodeSize };
 
-function computeDagrePositions(flow: Flow, direction: LayoutDirection): Map<string, FlowNodePosition> {
+export interface LayoutSizeOptions {
+  editable?: boolean;
+  measuredSizes?: Map<string, NodeSize>;
+}
+
+export interface GroupBox {
+  group: FlowGroup;
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+
+export function estimateNodeHeight(node: FlowNode, editable = true): number {
+  const supportsLenses = node.kind !== "gate" && node.kind !== "check";
+  const hasMeta =
+    (node.kind === "check" && Boolean(node.cmd?.length)) ||
+    Boolean(node.provider) ||
+    (Boolean(node.readonly) && node.kind === "agent") ||
+    (Boolean(node.session_mode) && node.session_mode !== "fresh" && supportsLenses);
+
+  let height = 56;
+  if (hasMeta) height += 26;
+
+  const lensCount = supportsLenses ? (node.lenses?.length ?? 0) : 0;
+  if (supportsLenses && (lensCount > 0 || editable)) {
+    height += 16;
+    height += lensCount * 28;
+    if (editable) height += 28;
+  }
+  return Math.max(76, height);
+}
+
+export function getNodeSize(
+  node: FlowNode,
+  measuredSizes?: Map<string, NodeSize>,
+  editable = true
+): NodeSize {
+  const measured = measuredSizes?.get(node.id);
+  if (measured && measured.width > 0 && measured.height > 0) {
+    return {
+      width: Math.round(measured.width),
+      height: Math.round(measured.height),
+    };
+  }
+  return {
+    width: NODE_WIDTH,
+    height: estimateNodeHeight(node, editable),
+  };
+}
+
+export function getValidFlowGroups(flow: Flow): FlowGroup[] {
+  const nodeIds = new Set(flow.nodes.map((n) => n.id));
+  const seenNodes = new Set<string>();
+  const valid: FlowGroup[] = [];
+  for (const g of flow.groups ?? []) {
+    const members = g.nodeIds.filter((id) => nodeIds.has(id) && !seenNodes.has(id));
+    if (members.length === 0) continue;
+    for (const id of members) seenNodes.add(id);
+    valid.push({ ...g, nodeIds: members });
+  }
+  return valid;
+}
+
+function computeDagrePositions(
+  flow: Flow,
+  direction: LayoutDirection,
+  options?: LayoutSizeOptions
+): Map<string, FlowNodePosition> {
+  const editable = options?.editable ?? true;
+  const measuredSizes = options?.measuredSizes;
   const g = new dagre.graphlib.Graph();
   g.setDefaultEdgeLabel(() => ({}));
   g.setGraph({
     rankdir: direction,
-    nodesep: direction === "TB" ? 48 : 36,
-    ranksep: direction === "TB" ? 72 : 90,
+    nodesep: direction === "TB" ? 52 : 42,
+    ranksep: direction === "TB" ? 92 : 104,
     marginx: 24,
     marginy: 24,
   });
 
-  const nodeOrder = new Map(flow.nodes.map((n, i) => [n.id, i]));
-  for (const node of flow.nodes) {
-    g.setNode(node.id, { width: NODE_WIDTH, height: NODE_HEIGHT });
+  const validGroups = getValidFlowGroups(flow);
+  const groupByNodeId = new Map<string, FlowGroup>();
+  for (const grp of validGroups) {
+    for (const nid of grp.nodeIds) {
+      groupByNodeId.set(nid, grp);
+    }
   }
 
+  const nodeSizeById = new Map<string, NodeSize>(
+    flow.nodes.map((node) => [node.id, getNodeSize(node, measuredSizes, editable)])
+  );
+
+  const unitIds: string[] = [];
+  const unitSizes = new Map<string, NodeSize>();
+
+  const addedGroups = new Set<string>();
+  for (const node of flow.nodes) {
+    const owner = groupByNodeId.get(node.id);
+    if (owner) {
+      if (addedGroups.has(owner.id)) continue;
+      addedGroups.add(owner.id);
+      const memberSizes = owner.nodeIds.map((nid) => nodeSizeById.get(nid) ?? { width: NODE_WIDTH, height: NODE_HEIGHT });
+      const count = memberSizes.length;
+      const width =
+        direction === "TB"
+          ? memberSizes.reduce((sum, s) => sum + s.width, 0) + (count - 1) * GROUP_INNER_GAP + 2 * GROUP_PAD_X
+          : Math.max(...memberSizes.map((s) => s.width), NODE_WIDTH) + 2 * GROUP_PAD_X;
+      const height =
+        direction === "TB"
+          ? GROUP_HEADER_HEIGHT + GROUP_PAD_TOP + Math.max(...memberSizes.map((s) => s.height), NODE_HEIGHT) + GROUP_PAD_BOTTOM
+          : GROUP_HEADER_HEIGHT +
+            GROUP_PAD_TOP +
+            memberSizes.reduce((sum, s) => sum + s.height, 0) +
+            (count - 1) * GROUP_INNER_GAP +
+            GROUP_PAD_BOTTOM;
+      const unitId = `grp:${owner.id}`;
+      g.setNode(unitId, { width, height });
+      unitSizes.set(unitId, { width, height });
+      unitIds.push(unitId);
+    } else {
+      const size = nodeSizeById.get(node.id) ?? { width: NODE_WIDTH, height: NODE_HEIGHT };
+      g.setNode(node.id, { width: size.width, height: size.height });
+      unitSizes.set(node.id, size);
+      unitIds.push(node.id);
+    }
+  }
+
+  const controlUnitEdges: Array<{ from: string; to: string }> = [];
   for (const edge of flow.edges) {
     if (!isControlEdge(edge)) continue;
-    const fromIdx = nodeOrder.get(edge.from) ?? 0;
-    const toIdx = nodeOrder.get(edge.to) ?? 0;
-    const isBack = toIdx <= fromIdx;
-    if (!isBack) {
-      g.setEdge(edge.from, edge.to);
-    }
+    const fromOwner = groupByNodeId.get(edge.from);
+    const toOwner = groupByNodeId.get(edge.to);
+    const fromUnit = fromOwner ? `grp:${fromOwner.id}` : edge.from;
+    const toUnit = toOwner ? `grp:${toOwner.id}` : edge.to;
+    if (fromUnit === toUnit) continue;
+    controlUnitEdges.push({ from: fromUnit, to: toUnit });
+  }
+
+  const backEdgeKeys = detectLayoutBackEdges(unitIds, controlUnitEdges);
+  const addedEdges = new Set<string>();
+  for (const edge of controlUnitEdges) {
+    const edgeKey = `${edge.from}->${edge.to}`;
+    if (backEdgeKeys.has(edgeKey) || addedEdges.has(edgeKey)) continue;
+    addedEdges.add(edgeKey);
+    g.setEdge(edge.from, edge.to);
   }
 
   dagre.layout(g);
 
   const positions = new Map<string, FlowNodePosition>();
-  for (const node of flow.nodes) {
-    const laid = g.node(node.id);
-    if (laid) {
-      positions.set(node.id, {
-        x: Math.round(laid.x - NODE_WIDTH / 2),
-        y: Math.round(laid.y - NODE_HEIGHT / 2),
-      });
-    } else {
-      positions.set(node.id, { x: 40, y: 40 });
+  for (const grp of validGroups) {
+    const unitId = `grp:${grp.id}`;
+    const laid = g.node(unitId);
+    const size = unitSizes.get(unitId);
+    if (!laid || !size) continue;
+    const groupLeft = Math.round(laid.x - size.width / 2);
+    const groupTop = Math.round(laid.y - size.height / 2);
+    let cursorX = groupLeft + GROUP_PAD_X;
+    let cursorY = groupTop + GROUP_HEADER_HEIGHT + GROUP_PAD_TOP;
+    for (const nid of grp.nodeIds) {
+      const mSize = nodeSizeById.get(nid) ?? { width: NODE_WIDTH, height: NODE_HEIGHT };
+      if (direction === "TB") {
+        positions.set(nid, { x: cursorX, y: groupTop + GROUP_HEADER_HEIGHT + GROUP_PAD_TOP });
+        cursorX += mSize.width + GROUP_INNER_GAP;
+      } else {
+        positions.set(nid, { x: groupLeft + GROUP_PAD_X, y: cursorY });
+        cursorY += mSize.height + GROUP_INNER_GAP;
+      }
     }
+  }
+
+  for (const node of flow.nodes) {
+    if (positions.has(node.id)) continue;
+    const laid = g.node(node.id);
+    const size = nodeSizeById.get(node.id) ?? { width: NODE_WIDTH, height: NODE_HEIGHT };
+    positions.set(
+      node.id,
+      laid ? { x: Math.round(laid.x - size.width / 2), y: Math.round(laid.y - size.height / 2) } : { x: 40, y: 40 }
+    );
   }
   return positions;
 }
 
-export function computeLayout(flow: Flow, direction: LayoutDirection): Map<string, FlowNodePosition> {
-  const fallback = computeDagrePositions(flow, direction);
+export function computeGroupBoxes(
+  flow: Flow,
+  positions: Map<string, FlowNodePosition>,
+  options?: LayoutSizeOptions
+): GroupBox[] {
+  const editable = options?.editable ?? true;
+  const measuredSizes = options?.measuredSizes;
+  const nodeById = new Map(flow.nodes.map((n) => [n.id, n]));
+  const validGroups = getValidFlowGroups(flow);
+  const boxes: GroupBox[] = [];
+  for (const group of validGroups) {
+    let minX = Infinity;
+    let minY = Infinity;
+    let maxX = -Infinity;
+    let maxY = -Infinity;
+    for (const nid of group.nodeIds) {
+      const pos = positions.get(nid);
+      if (!pos) continue;
+      const node = nodeById.get(nid);
+      const size = node ? getNodeSize(node, measuredSizes, editable) : { width: NODE_WIDTH, height: NODE_HEIGHT };
+      minX = Math.min(minX, pos.x);
+      minY = Math.min(minY, pos.y);
+      maxX = Math.max(maxX, pos.x + size.width);
+      maxY = Math.max(maxY, pos.y + size.height);
+    }
+    if (!Number.isFinite(minX)) continue;
+    const x = Math.round(minX - GROUP_PAD_X);
+    const y = Math.round(minY - GROUP_HEADER_HEIGHT - GROUP_PAD_TOP);
+    const width = Math.round(maxX - minX + 2 * GROUP_PAD_X);
+    const height = Math.round(maxY - minY + GROUP_HEADER_HEIGHT + GROUP_PAD_TOP + GROUP_PAD_BOTTOM);
+    boxes.push({ group, x, y, width, height });
+  }
+  return boxes;
+}
+
+export function computeLayout(
+  flow: Flow,
+  direction: LayoutDirection,
+  options?: LayoutSizeOptions
+): Map<string, FlowNodePosition> {
+  const fallback = computeDagrePositions(flow, direction, options);
   const out = new Map<string, FlowNodePosition>();
   for (const node of flow.nodes) {
     out.set(node.id, node.pos ?? fallback.get(node.id) ?? { x: 40, y: 40 });
@@ -67,8 +255,12 @@ export function computeLayout(flow: Flow, direction: LayoutDirection): Map<strin
   return out;
 }
 
-export function autoLayoutFlow(flow: Flow, direction: LayoutDirection): Flow {
-  const positions = computeDagrePositions(flow, direction);
+export function autoLayoutFlow(
+  flow: Flow,
+  direction: LayoutDirection,
+  options?: LayoutSizeOptions
+): Flow {
+  const positions = computeDagrePositions(flow, direction, options);
   return {
     ...flow,
     nodes: flow.nodes.map((n) => ({
@@ -93,6 +285,7 @@ export function createNewFlowTemplate(existingIds: string[]): Flow {
     concurrency: 4,
     lenses: [],
     inlineLenses: [],
+    groups: [],
     nodes: [
       applyNodeKindDefaults({
         id: "implement",
@@ -143,11 +336,10 @@ export function addNodeToFlow(flow: Flow, kind: FlowNodeKind): { flow: Flow; nod
     prompt:
       kind === "agent"
         ? "Describe this agent stage's task:\n{{input.task}}"
-        : kind === "probe"
-          ? "Challenge assumptions and check for simpler abstractions."
-          : kind === "gate"
-            ? "Review upstream findings and decide the next transition."
-            : undefined,
+        : kind === "gate"
+          ? "Review upstream findings and decide the next transition."
+          : undefined,
+    ...(kind === "check" ? { cmd: ["echo", "ok"] } : {}),
     lenses: [],
     pos: basePos,
   });
@@ -170,10 +362,37 @@ export function updateNodeInFlow(flow: Flow, nodeId: string, patch: Partial<Flow
 
 export function deleteNodeFromFlow(flow: Flow, nodeId: string): Flow {
   if (flow.nodes.length <= 1) return flow;
+  const nextGroups = (flow.groups ?? [])
+    .map((g) => ({ ...g, nodeIds: g.nodeIds.filter((id) => id !== nodeId) }))
+    .filter((g) => g.nodeIds.length > 0);
   return {
     ...flow,
+    groups: nextGroups,
     nodes: flow.nodes.filter((n) => n.id !== nodeId),
     edges: flow.edges.filter((e) => e.from !== nodeId && e.to !== nodeId),
+  };
+}
+
+export function shiftGroupNodesInFlow(
+  flow: Flow,
+  groupId: string,
+  dx: number,
+  dy: number,
+  fallbackPositions: Map<string, FlowNodePosition>
+): Flow {
+  const grp = (flow.groups ?? []).find((g) => g.id === groupId);
+  if (!grp || (dx === 0 && dy === 0)) return flow;
+  const memberSet = new Set(grp.nodeIds);
+  return {
+    ...flow,
+    nodes: flow.nodes.map((n) => {
+      if (!memberSet.has(n.id)) return n;
+      const base = n.pos ?? fallbackPositions.get(n.id) ?? { x: 40, y: 40 };
+      return {
+        ...n,
+        pos: { x: Math.round(base.x + dx), y: Math.round(base.y + dy) },
+      };
+    }),
   };
 }
 
@@ -229,7 +448,7 @@ export function attachLensToNode(flow: Flow, nodeId: string, lensId: string): Fl
   return {
     ...flow,
     nodes: flow.nodes.map((n) => {
-      if (n.id !== nodeId || n.kind === "gate") return n;
+      if (n.id !== nodeId || n.kind === "gate" || n.kind === "check") return n;
       const cur = n.lenses ?? [];
       if (cur.includes(lensId)) return n;
       return { ...n, lenses: [...cur, lensId] };

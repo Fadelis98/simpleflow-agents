@@ -1,7 +1,7 @@
 {
   "id": "re-review-and-abort",
-  "description": "Gate -> re_review edge directly re-triggers [rev_arch, rev_health, rev_spec] -> abort -> ABORTED.",
-  "flow": "implement-review-gate",
+  "description": "check-fix-review-gate human_gate -> re_review edge directly re-triggers [rev_arch, rev_contract, rev_reliability] -> abort -> ABORTED.",
+  "flow": "check-fix-review-gate",
   "input": { "task": "Audit cache policy" },
   "steps": [
     {
@@ -18,8 +18,8 @@
       },
       "expectStatus": "WAITING_HUMAN",
       "expectIteration": 2,
-      "expectNotExecutedSteps": ["revise_resume", "revise_fresh"],
-      "expectVisitCount": { "implement": 1, "rev_arch": 2, "rev_health": 2, "rev_spec": 2, "synth": 2 }
+      "expectNotExecutedSteps": ["fix", "revise"],
+      "expectVisitCount": { "implement": 1, "check_gate": 1, "rev_arch": 2, "rev_contract": 2, "rev_reliability": 2, "synth": 2 }
     },
     {
       "action": "resume",

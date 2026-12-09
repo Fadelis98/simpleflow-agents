@@ -12,7 +12,7 @@ SimpleFlow supports **Linux** and **macOS** (Windows via **WSL**) and requires *
 
 **Option A — Prebuilt Release Archive (no `pnpm` required):**
 
-Download `simpleflow-v0.1.0.tar.gz` from GitHub Releases, unpack it to a permanent directory (e.g. `~/.local/share/simpleflow-v0.1.0`), and run `./install.sh`.
+Download `simpleflow-v0.2.0.tar.gz` from GitHub Releases, unpack it to a permanent directory (e.g. `~/.local/share/simpleflow-v0.2.0`), and run `./install.sh`.
 
 **Option B — From Source (requires `pnpm`):**
 
@@ -38,11 +38,9 @@ simpleflow doctor
 
 ## 2. Configure Providers (`doctor` & `init`)
 
-SimpleFlow supports two provider tiers:
-- **Tier 1 — Coding Agent CLIs** (`claude`, `codex`, `pi`, plus deterministic `mock`): used for `agent` and `probe` sessions inside your repository.
-- **Tier 2 — Lightweight Decision APIs** (`anthropic`, `openai`, `gemini`, `deepseek`): ideal for stateless `synthesize` and structured extraction steps.
+SimpleFlow is a pure coding-agent CLI orchestrator supporting four real CLI drivers (`claude`, `codex`, `pi`, `antigravity` via `agy`) plus deterministic `mock`:
 
-Run `simpleflow doctor` to see what is already detected on your machine:
+Run `simpleflow doctor` to see which coding agent CLIs are detected on your machine:
 
 ```bash
 simpleflow doctor
@@ -58,7 +56,7 @@ You can also customize providers explicitly in `~/.simpleflow/config.yaml` (glob
 
 ```yaml
 defaultCodingProvider: claude
-defaultDecisionProvider: anthropic
+defaultDecisionProvider: claude
 providers:
   claude:
     tier: cli
@@ -68,29 +66,31 @@ providers:
   codex:
     tier: cli
     kind: codex
-  anthropic:
-    tier: api
-    kind: anthropic
-    apiKeyEnv: ANTHROPIC_API_KEY
-    model: claude-sonnet-4-20250514
+  pi:
+    tier: cli
+    kind: pi
+  antigravity:
+    tier: cli
+    kind: antigravity
+    bin: agy
 ```
 
-> **Note on `codex` / `pi` and `synthesize`**: `synthesize` defaults to `access=none` (no workspace tools). Both `codex` and `pi` reject `access=none`, so pair them with either a Tier 2 API provider (via `ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, `GEMINI_API_KEY`, or `DEEPSEEK_API_KEY`) or `claude` as `defaultDecisionProvider`, or override `access=readonly` on the `synthesize` node. Note also that `readonly` is CLI/sandbox-enforced for `claude` and `codex`, and best-effort (advisory) for `pi`.
+> **Note on `synthesize` and `readonly` access**: `synthesize` defaults to `access=none` (zero-tool mode, supported by `claude` via `--tools ""`, `pi` via `--no-tools`, and `antigravity` via `--settings` denying all tools). `codex` rejects `access=none`, so pair `codex` with `claude`/`pi`/`antigravity` as `defaultDecisionProvider` or set `access=readonly` on the `synthesize` node. In `readonly` mode, `codex` uses its native OS sandbox (`-s read-only`), while `claude` (`Read,Glob,Grep,Bash` + `--strict-mcp-config`), `pi` (`--tools read,bash,grep,find,ls`), and `antigravity` (`--settings` allowing `read_file,command` and denying `write_file,edit_file`) enforce best-effort read-only boundaries with an explicit `/tmp`-only workspace constraint.
 
-> **Environment variables**: SimpleFlow does **not** auto-load `.env` files. Export API keys in your shell profile (or run `set -a && source .env && set +a` after copying [.env.example](../../.env.example)), and never put raw keys in `config.yaml`.
+> **Environment variables**: Override CLI binary paths via `CLAUDE_BIN`, `CODEX_BIN`, `PI_BIN`, or `AGY_BIN`. Each CLI manages its own authentication—SimpleFlow never stores raw API keys in `config.yaml`.
 
 ---
 
 ## 3. Run Your First Safe Read-Only Workflow
 
-Start with `diff-review-gate`, which runs 3 independent **read-only** review lenses (`rev_arch`, `rev_health`, `rev_spec`), deduplicates findings into `actionable`, `tradeoffs`, and `scopeRisks`, and pauses at a Human Gate (`claude` and `codex` enforce read-only isolation at the CLI/sandbox level; `pi` is best-effort):
+Start with `diff-review-gate` (or gate-free `headless-diff-review` if you want an immediate exit-`0` summary), which runs 3 independent **read-only** review lenses (`rev_arch`, `rev_contract`, `rev_reliability`), deduplicates findings into `actionable`, `tradeoffs`, and `scopeRisks` via zero-tool synthesis (`access=none`), and pauses at a Human Gate:
 
 ```bash
 cd /path/to/any-git-repo
 simpleflow run --flow diff-review-gate --input-json '{"task":"Review changes in src/auth/ and tests/auth.test.ts"}'
 ```
 
-> **Tip for `claude` readonly reviews**: In `readonly` mode, `claude` restricts tools strictly to `Read,Glob,Grep` (no shell `git` execution). Mention key changed files or modules in `input.task`—or assign one reviewer to `codex` (`-s read-only`, which can run `git diff`) for cross-vendor coverage.
+> **Tip for `readonly` reviews**: `codex` runs under `-s read-only`, while `claude` (`Read,Glob,Grep,Bash` + `--strict-mcp-config`), `pi` (`read,bash,grep,find,ls`), and `antigravity` (`--settings` allowing `read_file,command` and denying `write_file,edit_file`) run best-effort read-only reviews and can execute read-only inspection commands (such as `git diff` / `git status`) without modifying workspace files. Use `--inject-file <path>` (repeatable) to pass external context files to `simpleflow run` or `simpleflow call`.
 
 While running, SimpleFlow streams normalized live progress (`[Tool]`, `[Cmd]`, `[Thinking]`) to `stderr`. You can also monitor any active run from another terminal:
 
@@ -99,9 +99,9 @@ simpleflow status
 simpleflow inspect <run_id> --summary --compact-gate
 ```
 
-### Triage the Human Gate
+### Triage the Human Gate (Standalone or Bot-Brokered)
 
-When the workflow reaches `human_gate`, the CLI exits with status code **`20`** (`WAITING_HUMAN`) and prints the run ID and synthesized review summary.
+When a Tier 3 workflow reaches a `gate`, the CLI exits with status code **`20`** (`WAITING_HUMAN`) and prints the run ID and synthesized review summary. A `gate` is a pausable **Decision Checkpoint**: standalone users can triage directly via CLI or `simpleflow ui`, and when a coding agent or bot drives a gated flow, the agent reads `pendingGate`, aligns with the human in plain language, and resumes the exact same run via `simpleflow resume`.
 
 Resume from the CLI:
 
@@ -139,6 +139,19 @@ By default, SimpleFlow binds strictly to `127.0.0.1:4310`. From the Studio you c
 - Visually edit `.sf` graphs (including dashed `~>` context edges and per-node `access` permissions) with live bi-directional `.sf` script sync.
 - Watch live normalized agent step streams over SSE and triage Human Gate findings via interactive checklists.
 - Browse and edit 3-tier Lenses (`presets < global < project`).
+
+### Directory Packs & Deterministic `check` Flows
+
+Alongside standalone `.sf` files, SimpleFlow supports lightweight directory packs under `~/.simpleflow/packs/<name>/` or `<repo>/.simpleflow/packs/<name>/`:
+
+```text
+packs/<name>/
+  flows/       # Pack-scoped .sf workflows
+  lenses/      # Pack-scoped .md Lenses
+  resources/   # Optional helper scripts/assets referenced via {{pack.resources}}
+```
+
+Run `simpleflow lint --all` to statically verify `check` node `sha256` integrity, `{{pack.resources}}` resolution, and `CHECK_UNGUARDED_OUTGOING` guards. To try a `check`-gated implement/fix/review loop out of the box, run `simpleflow run --flow check-fix-review-gate --input-json '{"task":"..."}'` (with Human Gate) or `simpleflow run --flow autonomous-deliver-converge --input-json '{"task":"..."}'` (autonomous headless convergence; adapt `check_gate` `cmd` and providers to your environment).
 
 ---
 

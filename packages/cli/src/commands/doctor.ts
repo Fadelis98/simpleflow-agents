@@ -19,7 +19,6 @@ export function handleDoctor(parsed: ParsedArgs): { exitCode: number; envelope: 
 
   const nextSteps: string[] = [];
   const hasRealCli = report.cliProviders.some((p) => p.available);
-  const hasRealApi = report.apiProviders.some((p) => p.configured);
 
   if (!report.nodeSupported) {
     nextSteps.push("Upgrade Node.js to >= 22.14.0.");
@@ -34,15 +33,15 @@ export function handleDoctor(parsed: ParsedArgs): { exitCode: number; envelope: 
   }
   if (
     report.activeConfig.defaultCodingProvider === "mock" &&
-    (hasRealCli || hasRealApi)
+    hasRealCli
   ) {
     nextSteps.push(
       `Run \`simpleflow init --global\` to configure default providers (recommended: coding=${report.recommended.codingProvider}, decision=${report.recommended.decisionProvider}).`
     );
   }
-  if (!hasRealCli && !hasRealApi) {
+  if (!hasRealCli) {
     nextSteps.push(
-      "No real coding agent CLIs (claude/codex/pi) or API keys detected. You can still try mock mode: `simpleflow run --flow diff-review-gate --input-json '{\"task\":\"Demo\"}'`, or install claude/codex and re-run `simpleflow doctor`."
+      "No real coding agent CLIs (claude/codex/pi/agy) detected. You can still try mock mode: `simpleflow run --flow diff-review-gate --input-json '{\"task\":\"Demo\"}'`, or install claude/codex/pi/agy and re-run `simpleflow doctor`."
     );
   }
   if (report.skillAvailable) {
@@ -68,13 +67,8 @@ export function handleDoctor(parsed: ParsedArgs): { exitCode: number; envelope: 
     `  defaultCodingProvider:   ${report.activeConfig.defaultCodingProvider}`,
     `  defaultDecisionProvider: ${report.activeConfig.defaultDecisionProvider}`,
     "",
-    "Tier 1 Coding Agent CLIs:",
+    "Coding Agent CLIs:",
     ...report.cliProviders.map(formatCliProbe),
-    "",
-    "Tier 2 Decision API Keys (presence only):",
-    ...report.apiProviders.map(
-      (p) => `  - ${p.id.padEnd(10)} ${p.configured ? "SET" : "unset"} (${p.apiKeyEnv}, model=${p.model})`
-    ),
   ];
 
   if (report.recommended.warnings.length > 0) {

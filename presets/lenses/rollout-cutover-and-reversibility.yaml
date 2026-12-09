@@ -1,0 +1,18 @@
+id: rollout-cutover-and-reversibility
+name: Rollout Cutover, Snapshots & Reversibility
+tags:
+  - governance
+  - operations
+  - migration
+  - review
+description: Verify staged critical-path decoupling, pre-change state snapshots with bounded rollback paths, and staging-vs-production blast-radius isolation.
+i18n:
+  zh-CN:
+    name: 渐进切流、状态快照与可逆回滚审视
+    description: 审视上线与迁移方案是否剥离非关键路径重依赖、具备变更前全量快照与原子回滚路径，并严格隔离演练与生产爆炸半径。
+prompt: |
+  Audit rollout, migration, schema-evolution, and cutover plans for reversibility and blast-radius safety:
+  1. Critical-path decoupling & staged rollout: Are heavy or high-risk dependencies decoupled from the minimal cutover critical path, with explicit consumer migration order and independent Go/No-Go gates?
+  2. State snapshot & bounded rollback: Before mutating shared state, schemas, ports, or live configs, is there an explicit pre-change snapshot and a concrete, bounded rollback path that does not strand active consumers mid-flight?
+  3. Blast-radius isolation: Are staging and canary runs isolated from live production state, ports, and credentials so a failed rollout cannot corrupt active workloads?
+  If the rollout cutover, snapshot, rollback path, and blast-radius isolation are solid, explicitly state that no changes are needed and avoid inventing nitpicks.

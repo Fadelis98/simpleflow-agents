@@ -1,8 +1,11 @@
 import type { CliProviderConfig, NodeAccess } from "../contracts/index.js";
 import {
+  applyReadonlyPromptConstraint,
   emitAssistantStream,
   extractJsonFromText,
   extractSessionIdFromLine,
+  formatCliExitError,
+  resolveStructuredCliText,
   scanCliFlagTokens,
   spawnStreamingCli,
 } from "./base.js";
@@ -20,7 +23,7 @@ const UNSAFE_PERMISSION_MODES = new Set([
   "dontAsk",
 ]);
 
-const READONLY_BUILTIN_TOOLS = new Set(["Read", "Glob", "Grep"]);
+const READONLY_BUILTIN_TOOLS = new Set(["Read", "Glob", "Grep", "Bash"]);
 
 function parseClaudeNdjson(stdout: string): { sessionId?: string; text: string; events: unknown[] } {
   const events: unknown[] = [];
@@ -54,7 +57,7 @@ function parseClaudeNdjson(stdout: string): { sessionId?: string; text: string; 
 
   return {
     sessionId,
-    text: (resultText ?? textParts.join("\n")).trim(),
+    text: (resultText?.trim() ? resultText : textParts.join("\n")).trim(),
     events,
   };
 }
@@ -67,6 +70,7 @@ function resolveAccessArgs(
 ): { accessArgs: string[]; effectiveExtraArgs: string[] } {
   const tokens = scanCliFlagTokens(extraArgs);
   const hasTools = tokens.some((t) => t.flag === "--tools");
+  const hasAllowedTools = tokens.some((t) => t.flag === "--allowedTools");
   const hasStrictMcp = tokens.some((t) => t.flag === "--strict-mcp-config");
 
   if (access !== "write") {
@@ -106,7 +110,8 @@ function resolveAccessArgs(
     if (!hasTools) accessArgs.push("--tools", "");
     if (!hasStrictMcp) accessArgs.push("--strict-mcp-config");
   } else if (access === "readonly") {
-    if (!hasTools) accessArgs.push("--tools", "Read,Glob,Grep");
+    if (!hasTools) accessArgs.push("--tools", "Read,Glob,Grep,Bash");
+    if (!hasAllowedTools) accessArgs.push("--allowedTools", "Read,Glob,Grep,Bash");
     if (!hasStrictMcp) accessArgs.push("--strict-mcp-config");
   }
 
@@ -143,7 +148,8 @@ export class ClaudeCliDriver implements ProviderDriver {
       this.config?.writeArgs
     );
 
-    const args: string[] = ["-p", req.prompt, "--output-format", "stream-json", "--verbose"];
+    const effectivePrompt = applyReadonlyPromptConstraint(req.prompt, effectiveAccess);
+    const args: string[] = ["-p", effectivePrompt, "--output-format", "stream-json", "--verbose"];
     const model = req.model ?? this.config?.model;
     if (model) args.push("--model", model);
 
@@ -177,11 +183,25 @@ export class ClaudeCliDriver implements ProviderDriver {
     });
 
     if (res.exitCode !== 0) {
-      throw new Error(`Claude CLI exited with code ${res.exitCode}: ${res.stderr.trim() || res.stdout.trim()}`);
+      throw new Error(
+        formatCliExitError({
+          providerKind: "claude",
+          providerLabel: "Claude",
+          exitCode: res.exitCode,
+          stdout: res.stdout,
+          stderr: res.stderr,
+        })
+      );
     }
 
     const parsed = parseClaudeNdjson(res.stdout);
-    const text = parsed.text || res.stdout.trim();
+    const text = resolveStructuredCliText({
+      providerLabel: "Claude",
+      parsedText: parsed.text,
+      eventsCount: parsed.events.length,
+      stdout: res.stdout,
+      stderr: res.stderr,
+    });
     emitAssistantStream(req.onStream, text);
 
     return {
@@ -189,7 +209,6 @@ export class ClaudeCliDriver implements ProviderDriver {
       text,
       data: req.outputSchema ? extractJsonFromText(text) : undefined,
       sessionId: parsed.sessionId,
-      noop: req.stepType === "probe" ? text.trimStart().startsWith("NO_OP") : undefined,
       durationMs: res.durationMs,
       rawEvents: parsed.events,
     };

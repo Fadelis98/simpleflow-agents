@@ -1,0 +1,65 @@
+# Tier 3 — Primitive C Flagship: Implement -> Deterministic Check -> Fix Loop -> Multi-Lens Review -> Human Gate
+# Replaces legacy `implement-review-gate` with an ADR 0008 deterministic `check` gate before clean-room 3-lens review.
+# Uses default providers so single-CLI and `--provider mock` work out of the box.
+# Adapt `check_gate` `cmd` to your project's test/lint command, and optionally assign cross-vendor providers on `rev_*`.
+
+flow check-fix-review-gate "Implement -> Deterministic Check -> Fix Loop -> Review Gate"
+desc "Tier 3 Primitive C flagship: implement -> deterministic check/fix loop -> 3-lens clean-room review -> zero-tool synthesis -> Human Gate & delta revision."
+
+node implement agent name="Initial Implement" mode=fresh lenses=[abstraction-level-check, long-term-health] """
+Implement the requested engineering change cleanly in the target workspace with focused tests:
+{{input.task}}
+"""
+
+node check_gate check name="Deterministic Check" cmd=["node", "-e", "console.log(JSON.stringify({ ok: true, summary: 'Replace with your project test/lint command' }))"] timeout=120000
+
+node fix agent name="Fix Check Failures" mode=resume from=[fix, implement] lenses=[root-cause-and-fail-fast] """
+Fix the deterministic check failures reported by `check_gate` at their root cause without expanding scope.
+Task: {{input.task}}
+"""
+
+node rev_arch agent name="Architecture & Boundary Review" readonly lenses=[abstraction-level-check, long-term-health, mechanism-over-prompt, contract-drift-and-boundary-check] """
+Independently review the verified implementation (`git diff` and modified files) for module boundaries, mechanism-over-prompt gaps, long-term health tradeoffs, and external contracts.
+When prior revision or gate context is present, switch to strict incremental closure mode: verify closure of prior gate/revision items and check ONLY the delta diff for P0/P1 regressions; do NOT roam the repository to invent new suggestions.
+Task context: {{input.task}}
+"""
+
+node rev_contract agent name="Contract & Spec Falsification" readonly lenses=[contract-drift-and-boundary-check, spec-completeness-audit, root-cause-and-fail-fast, observable-verification-and-negative-control] """
+Independently audit `git diff` and directly affected interfaces/call sites for contract drift, Mock-vs-Real parity, missed failure/recovery transitions, observable verification/negative controls, and fail-fast gaps.
+When prior revision or gate context is present, switch to strict incremental closure mode: verify closure of prior gate/revision items and check ONLY the delta diff for P0/P1 regressions; do NOT roam the repository to invent new suggestions.
+Task context: {{input.task}}
+"""
+
+node rev_reliability agent name="Reliability, Evidence & Closure Review" readonly lenses=[root-cause-and-fail-fast, evidence-and-provenance-honesty, test-value-curation, merge-closure-audit] """
+Independently review the verified implementation for root-cause error handling, claim-vs-reality parity, high-signal tests, and clean doc/spec closure.
+When prior revision or gate context is present, switch to strict incremental closure mode: verify closure of prior gate/revision items and check ONLY the delta diff for P0/P1 regressions; do NOT roam the repository to invent new suggestions.
+Task context: {{input.task}}
+"""
+
+node synth synthesize name="Synthesize Findings" from=[rev_arch, rev_contract, rev_reliability] access=none lenses=[tradeoff-over-patching, signal-and-impact-calibration, trust-boundary-and-restraint] """
+Merge the three independent reviews into deduplicated SynthesizeResult buckets:
+`actionable` (zero `nit`), `tradeoffs` (include `conflictSummary` when reviewers disagree), `scopeRisks`, and `noopNotes`.
+Include `evidence_basis` and self-contained scenario explanations so a human can decide in 30 seconds.
+"""
+
+node human_gate gate name="Human Gate" review=synth actions=[approve, revise, re_review, abort] "Review the synthesized findings and choose approve, revise, re_review, or abort."
+
+node revise agent name="Revise Implementation" mode=resume from=[revise, fix, implement] lenses=[delta-closure-discipline, root-cause-and-fail-fast] """
+Address ONLY the approved Human Gate items and guidance at their root cause, then ensure all deterministic checks still pass.
+Task: {{input.task}}
+"""
+
+implement -> check_gate
+check_gate -> fix when="!steps.check_gate.ok" max=3 label="Fix Check"
+fix -> check_gate
+check_gate -> [rev_arch, rev_contract, rev_reliability] when="steps.check_gate.ok" label="Check Passed"
+[rev_arch, rev_contract, rev_reliability] -> synth -> human_gate
+
+human_gate -> revise when="steps.human_gate.action == 'revise'" max=3 label="Revise"
+revise -> check_gate
+human_gate -> [rev_arch, rev_contract, rev_reliability] when="steps.human_gate.action == 're_review'" max=2 label="Re-review"
+
+check_gate ~> fix label="Check Failure Output"
+synth ~> revise label="Synthesized Review"
+revise ~> [rev_arch, rev_contract, rev_reliability] label="Revision Summary"
+human_gate ~> [rev_arch, rev_contract, rev_reliability, synth, revise] label="Prior Gate Decisions"

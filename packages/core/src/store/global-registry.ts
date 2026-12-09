@@ -19,7 +19,7 @@ import {
   type RunState,
   type WorkspaceRecord,
 } from "../contracts/index.js";
-import { RunStore } from "./run-store.js";
+import { RunNotFoundError, RunStore } from "./run-store.js";
 
 export interface GlobalRegistryOptions {
   homeDir?: string;
@@ -300,7 +300,7 @@ export function locateRun(
     }
   }
 
-  throw new Error(`Run '${runId}' not found across active workspace or registered workspaces.`);
+  throw new RunNotFoundError(runId);
 }
 
 export function listAggregatedRunsDetailed(

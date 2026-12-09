@@ -15,13 +15,13 @@ import {
   type SynthesizeResult,
 } from "../contracts/index.js";
 import { formatFlowScript } from "../dsl/index.js";
-import { emitRunEvent, executeAgentOrProbe, executeSynthesize, type RunnerContext } from "../engine/index.js";
+import { emitRunEvent, executeAgent, executeCheck, executeSynthesize, type RunnerContext } from "../engine/index.js";
 import { ProviderRegistry, type MockStepBehavior } from "../providers/index.js";
 import { loadConfig, loadLenses, RunStore } from "../store/index.js";
 import type {
   AgentNodeOptions,
+  CheckNodeOptions,
   GateNodeOptions,
-  ProbeNodeOptions,
   SynthesizeNodeOptions,
 } from "./flow-builder.js";
 
@@ -83,6 +83,7 @@ export class SimpleFlowClient {
       concurrency: 4,
       lenses: opts.lenses ?? [],
       inlineLenses: opts.inlineLenses ?? [],
+      groups: [],
       nodes: [
         {
           id: "session_init",
@@ -198,37 +199,7 @@ export class SimpleFlowClient {
     this.registerNode(node);
     this.syncFlowSnapshot();
     this.store.writeState(this.state);
-    await executeAgentOrProbe(node, this.state, this.ctx);
-    this.state.updatedAt = new Date().toISOString();
-    this.store.writeState(this.state);
-    return this.state.steps[id]!;
-  }
-
-  async probe(opts: ProbeNodeOptions & { id?: string }): Promise<StepRecord> {
-    this.seq += 1;
-    const id = opts.id ?? `probe_${this.seq}`;
-    const node = applyNodeKindDefaults({
-      id,
-      kind: "probe",
-      name: opts.name,
-      provider: opts.provider,
-      model: opts.model,
-      prompt: opts.prompt,
-      session_mode: opts.mode ?? "resume",
-      session_from: opts.from,
-      access: opts.access,
-      readonly: opts.readonly,
-      allow_noop: opts.allowNoop ?? true,
-      lenses: opts.lenses ?? [],
-      inject: opts.inject,
-      output_schema: opts.outputSchema,
-      timeout_ms: opts.timeoutMs,
-      pos: opts.pos,
-    });
-    this.registerNode(node);
-    this.syncFlowSnapshot();
-    this.store.writeState(this.state);
-    await executeAgentOrProbe(node, this.state, this.ctx);
+    await executeAgent(node, this.state, this.ctx);
     this.state.updatedAt = new Date().toISOString();
     this.store.writeState(this.state);
     return this.state.steps[id]!;
@@ -257,6 +228,29 @@ export class SimpleFlowClient {
     this.syncFlowSnapshot();
     this.store.writeState(this.state);
     await executeSynthesize(node, this.state, this.ctx);
+    this.state.updatedAt = new Date().toISOString();
+    this.store.writeState(this.state);
+    return this.state.steps[id]!;
+  }
+
+  async check(opts: CheckNodeOptions & { id?: string }): Promise<StepRecord> {
+    this.seq += 1;
+    const id = opts.id ?? `check_${this.seq}`;
+    const node = applyNodeKindDefaults({
+      id,
+      kind: "check",
+      name: opts.name,
+      cmd: opts.cmd,
+      sha256: opts.sha256,
+      output_schema: opts.outputSchema,
+      timeout_ms: opts.timeoutMs,
+      lenses: [],
+      pos: opts.pos,
+    });
+    this.registerNode(node);
+    this.syncFlowSnapshot();
+    this.store.writeState(this.state);
+    await executeCheck(node, this.state, this.ctx);
     this.state.updatedAt = new Date().toISOString();
     this.store.writeState(this.state);
     return this.state.steps[id]!;

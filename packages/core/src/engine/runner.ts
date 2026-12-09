@@ -12,6 +12,7 @@ import {
   detectInputKeyWarnings,
   formatFlowScript,
   parseFlowScript,
+  parseRunFlowSnapshot,
   validateFlowGraph,
   type FlowValidationWarning,
 } from "../dsl/index.js";
@@ -19,6 +20,7 @@ import { buildGateHistoryEntry, pauseRunAtGate } from "./context-injection.js";
 import { ProviderRegistry, type MockStepBehavior } from "../providers/index.js";
 import {
   appendRunIndexEntry,
+  applyRunFlowMetadata,
   assertNoActiveWorkspaceWrite,
   loadConfig,
   loadFlowByRef,
@@ -202,6 +204,8 @@ export class SimpleFlowRunner {
   private indexRunState(state: RunState): void {
     try {
       registerWorkspace(this.cwd);
+      const isTerminal =
+        state.status === "COMPLETED" || state.status === "FAILED" || state.status === "ABORTED";
       appendRunIndexEntry({
         runId: state.runId,
         cwd: state.cwd,
@@ -211,6 +215,9 @@ export class SimpleFlowRunner {
         status: state.status,
         createdAt: state.createdAt,
         updatedAt: state.updatedAt,
+        startedAt: state.createdAt,
+        ...(isTerminal ? { finishedAt: state.updatedAt } : {}),
+        ...(state.error ? { error: state.error } : {}),
       });
     } catch {
       // Index update is best-effort discovery metadata; primary state.json is already written
@@ -238,6 +245,8 @@ export class SimpleFlowRunner {
       flowId: flow.id,
       flowName: flow.name,
       flowFilePath: flow.filePath,
+      ...(flow.pack !== undefined ? { flowPack: flow.pack } : {}),
+      ...(flow.resourcesDir !== undefined ? { flowResourcesDir: flow.resourcesDir } : {}),
       flowScript: rawScript,
       cwd: this.cwd,
       status: "RUNNING",
@@ -271,13 +280,13 @@ export class SimpleFlowRunner {
 
   private loadRunFlow(state: RunState, presetsDir?: string): Flow {
     const snapshot = this.store.loadFlowSnapshot(state.runId) ?? state.flowScript;
-    if (snapshot) {
-      return { ...parseFlowScript(snapshot), filePath: state.flowFilePath };
-    }
-    return loadFlowByRef(state.flowFilePath ?? state.flowId, {
-      cwd: this.cwd,
-      presetsDir: presetsDir ?? this.opts?.presetsDir,
-    });
+    const flow = snapshot
+      ? parseRunFlowSnapshot(state.runId, snapshot)
+      : loadFlowByRef(state.flowFilePath ?? state.flowId, {
+          cwd: this.cwd,
+          presetsDir: presetsDir ?? this.opts?.presetsDir,
+        });
+    return applyRunFlowMetadata(flow, state);
   }
 
   async resumeRun(
@@ -365,7 +374,7 @@ export class SimpleFlowRunner {
       return state;
     }
 
-    const exprCtx = buildExprContext(state);
+    const exprCtx = buildExprContext(state, flow);
     const { firedEdges, nextNodeIds } = evaluateOutgoingEdges(flow, pending.stepId, exprCtx, state.cursor);
     for (const edge of firedEdges) {
       emitRunEvent(ctx, runId, { type: "edge.fired", ts: now, runId, edgeId: edge.id, from: edge.from, to: edge.to });

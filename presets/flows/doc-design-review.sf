@@ -1,0 +1,27 @@
+# Tier 1 — Headless Design, RFC & Document Review (Gate-Free, Exits 0)
+# 2+1 cross-vendor best-practice exemplar (antigravity + codex -> claude) for non-code artifacts:
+# RFCs, architecture drafts, specs, docs, skills, and workflow definitions.
+# Adapt providers to your local setup: replace `provider=antigravity` with `claude` if `agy` is unavailable.
+
+flow doc-design-review "Cross-Vendor Design & Spec Review (Antigravity + Codex -> Claude)"
+desc "Tier 1 headless non-code review: 2+1 cross-vendor audit (antigravity design/restraint + codex premise/falsification -> claude zero-tool synthesis)."
+
+node rev_design agent name="Architecture, Mechanism & Restraint Review (Antigravity)" provider=antigravity readonly lenses=[abstraction-level-check, mechanism-over-prompt, long-term-health, trust-boundary-and-restraint] """
+Perform a read-only design and architecture review of the target RFC, spec, doc, skill, or workflow.
+Evaluate abstraction layering, mechanism-over-prompt enforcement, long-term structural simplicity, and proportionality to the real trust boundary.
+Target document / focus: {{input.task}}
+"""
+
+node rev_falsify agent name="Premise, Provenance & Falsification Review (Codex)" provider=codex readonly lenses=[premise-and-overfitting-check, evidence-and-provenance-honesty, spec-completeness-audit, trust-boundary-and-restraint] """
+Perform a read-only adversarial premise and falsification review of the target RFC, spec, doc, skill, or workflow.
+Anchor to the target document and directly referenced files: challenge implicit premises, catch overfitting or premature abstraction, verify claims against primary sources, and surface concrete spec blind spots.
+Target document / focus: {{input.task}}
+"""
+
+node synth synthesize name="Synthesize Design Review" provider=claude from=[rev_design, rev_falsify] access=none lenses=[tradeoff-over-patching, signal-and-impact-calibration] """
+Merge both independent design reviews into deduplicated SynthesizeResult buckets:
+`actionable` (real design defects, broken premises, or misleading claims—never `nit`), `tradeoffs` (always fill `conflictSummary` when reviewers disagree), `scopeRisks`, and `noopNotes`.
+Include `evidence_basis` and expand every item with concrete scenario contrast and decision options so a human can decide in 30 seconds without opening source files.
+"""
+
+[rev_design, rev_falsify] -> synth

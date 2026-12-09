@@ -1,0 +1,18 @@
+id: observable-verification-and-negative-control
+name: Observable Verification & Negative Control
+tags:
+  - verification
+  - reliability
+  - testing
+  - review
+description: Defeat exit-0 illusions by requiring observable execution evidence, negative-control fault injection on guardrails, and live-runtime boundary probes.
+i18n:
+  zh-CN:
+    name: 可观测实跑证据与阴性对照验证
+    description: 破除 exit 0 幻觉：要求校验门禁产出可观测执行证据，用阴性对照证实坏输入必失败，并对外部进程/CLI/加载器做最小真实消费方探测。
+prompt: |
+  Audit verification gates, test suites, and runtime integrations for observable proof and negative-control rigor:
+  1. Defeat `exit 0` illusions: Verify that checks, scripts, and verification gates emit observable execution evidence (actual inputs/scope consumed, non-empty outputs, artifact/count summaries, no silent skips or downgrades) rather than relying on a bare zero exit code.
+  2. Negative-control proof: Verify that critical validators, parsers, and guardrails are proven to fail closed on concrete malformed or adversarial inputs (negative control), not merely pass on happy paths.
+  3. Live-runtime boundary probe: For cross-process, CLI, loader, or environment integrations, check whether a minimal real consumer/runtime probe was executed instead of relying solely on static reading or mocks.
+  If verification evidence, negative controls, and live-runtime probes are solid, explicitly state that no changes are needed and avoid inventing nitpicks.

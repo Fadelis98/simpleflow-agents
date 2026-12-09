@@ -7,6 +7,7 @@ import {
   SessionModeSchema,
   type Flow,
   type FlowEdge,
+  type FlowGroup,
   type FlowNode,
   type InlineLens,
   type OutputSchemaRef,
@@ -80,11 +81,11 @@ function parseInlineLens(s: DslTokenStream): InlineLens {
 function parseNode(s: DslTokenStream): FlowNode {
   s.next(); // 'node'
   const idTok = s.expectKind("ident", "node id");
-  const kindTok = s.expectKind("ident", "node kind (agent|probe|synthesize|gate)");
+  const kindTok = s.expectKind("ident", "node kind (agent|synthesize|gate|check)");
   const kindParsed = FlowNodeKindSchema.safeParse(kindTok.value);
   if (!kindParsed.success) {
     throw new FlowScriptSyntaxError(
-      `Invalid node kind '${kindTok.value}'. Expected agent|probe|synthesize|gate.`,
+      `Invalid node kind '${kindTok.value}'. Expected agent|synthesize|gate|check.`,
       kindTok.line,
       kindTok.col
     );
@@ -102,10 +103,6 @@ function parseNode(s: DslTokenStream): FlowNode {
       const key = s.next().value;
       if (key === "readonly") {
         node.readonly = s.readBool(true);
-        continue;
-      }
-      if (key === "allow_noop") {
-        node.allow_noop = s.readBool(true);
         continue;
       }
       s.expectKind("eq", `'=' after '${key}'`);
@@ -184,6 +181,12 @@ function parseNode(s: DslTokenStream): FlowNode {
         case "timeout_ms":
           node.timeout_ms = Number(s.expectKind("number", "timeout milliseconds").value);
           break;
+        case "cmd":
+          node.cmd = s.readStringList();
+          break;
+        case "sha256":
+          node.sha256 = s.readValueToken();
+          break;
         case "actions":
         case "allowed_actions":
           node.allowed_actions = s.readStringList().map((a) => {
@@ -209,6 +212,92 @@ function parseNode(s: DslTokenStream): FlowNode {
 
   s.expectLineEnd();
   return applyNodeKindDefaults(node);
+}
+
+function parseGroup(s: DslTokenStream): { group: FlowGroup; nodes: FlowNode[] } {
+  const startTok = s.next(); // 'group'
+  const idTok = s.expectKind("ident", "group id");
+  let groupName: string | undefined;
+
+  while (s.peek().kind !== "lbrace" && !s.isLineEnd()) {
+    const t = s.peek();
+    if (t.kind === "string" && groupName === undefined) {
+      groupName = s.next().value;
+      continue;
+    }
+    if (t.kind === "ident" && t.value === "name") {
+      s.next();
+      s.expectKind("eq", "'=' after 'name'");
+      groupName = s.readValueToken();
+      continue;
+    }
+    throw new FlowScriptSyntaxError(`Unexpected token '${t.value}' in group header.`, t.line, t.col);
+  }
+
+  s.expectKind("lbrace", "'{' to start group block");
+  s.skipNewlines();
+
+  const groupNodes: FlowNode[] = [];
+  while (s.peek().kind !== "rbrace") {
+    const tok = s.peek();
+    if (tok.kind === "eof") {
+      throw new FlowScriptSyntaxError(
+        `Unterminated group block '${idTok.value}' (missing '}').`,
+        startTok.line,
+        startTok.col
+      );
+    }
+    if (tok.kind === "ident" && tok.value === "node") {
+      groupNodes.push(parseNode(s));
+      s.skipNewlines();
+      continue;
+    }
+    throw new FlowScriptSyntaxError(
+      `Only 'node' declarations are allowed inside group '${idTok.value}', got '${tok.value || tok.kind}'.`,
+      tok.line,
+      tok.col
+    );
+  }
+
+  s.expectKind("rbrace", "'}'");
+  s.expectLineEnd();
+
+  if (groupNodes.length === 0) {
+    throw new FlowScriptSyntaxError(
+      `Group '${idTok.value}' must contain at least one node.`,
+      idTok.line,
+      idTok.col
+    );
+  }
+
+  return {
+    group: {
+      id: idTok.value,
+      ...(groupName ? { name: groupName } : {}),
+      nodeIds: groupNodes.map((n) => n.id),
+    },
+    nodes: groupNodes,
+  };
+}
+
+function expandGroupRefs(refs: string | string[] | undefined, groupMap: Map<string, string[]>): string | string[] | undefined {
+  if (refs === undefined) return undefined;
+  const list = Array.isArray(refs) ? refs : [refs];
+  const expanded: string[] = [];
+  const seen = new Set<string>();
+  for (const ref of list) {
+    const targets = groupMap.get(ref) ?? [ref];
+    for (const target of targets) {
+      if (!seen.has(target)) {
+        seen.add(target);
+        expanded.push(target);
+      }
+    }
+  }
+  if (!Array.isArray(refs) && expanded.length === 1) {
+    return expanded[0];
+  }
+  return expanded;
 }
 
 function parseEdgeChain(
@@ -305,6 +394,7 @@ export function parseFlowScript(source: string): Flow {
   let concurrency = 4;
   const flowLenses: string[] = [];
   const inlineLenses: InlineLens[] = [];
+  const groups: FlowGroup[] = [];
   const nodes: FlowNode[] = [];
   const rawEdges: Array<{ from: string; to: string; kind: "control" | "context"; when?: string; label?: string; max?: number }> = [];
 
@@ -350,6 +440,10 @@ export function parseFlowScript(source: string): Flow {
       s.expectLineEnd();
     } else if (tok.kind === "ident" && tok.value === "lens") {
       inlineLenses.push(parseInlineLens(s));
+    } else if (tok.kind === "ident" && tok.value === "group") {
+      const parsedGroup = parseGroup(s);
+      groups.push(parsedGroup.group);
+      nodes.push(...parsedGroup.nodes);
     } else if (tok.kind === "ident" && tok.value === "node") {
       nodes.push(parseNode(s));
     } else {
@@ -357,8 +451,32 @@ export function parseFlowScript(source: string): Flow {
     }
   }
 
+  const groupMap = new Map<string, string[]>(groups.map((g) => [g.id, g.nodeIds]));
+
+  const expandedNodes: FlowNode[] =
+    groupMap.size === 0
+      ? nodes
+      : nodes.map((node) => ({
+          ...node,
+          ...(node.from !== undefined ? { from: expandGroupRefs(node.from, groupMap) } : {}),
+          ...(node.session_from !== undefined
+            ? { session_from: expandGroupRefs(node.session_from, groupMap) }
+            : {}),
+        }));
+
+  const expandedRawEdges: typeof rawEdges = [];
+  for (const edge of rawEdges) {
+    const sources = groupMap.get(edge.from) ?? [edge.from];
+    const targets = groupMap.get(edge.to) ?? [edge.to];
+    for (const from of sources) {
+      for (const to of targets) {
+        expandedRawEdges.push({ ...edge, from, to });
+      }
+    }
+  }
+
   const pairCounts = new Map<string, number>();
-  const edges: FlowEdge[] = rawEdges.map((edge) => {
+  const edges: FlowEdge[] = expandedRawEdges.map((edge) => {
     const op = edge.kind === "context" ? "~>" : "->";
     const baseId = `${edge.from}${op}${edge.to}`;
     const count = (pairCounts.get(baseId) ?? 0) + 1;
@@ -385,7 +503,8 @@ export function parseFlowScript(source: string): Flow {
     concurrency,
     lenses: flowLenses,
     inlineLenses,
-    nodes,
+    groups,
+    nodes: expandedNodes,
     edges,
     rawScript: source,
   });

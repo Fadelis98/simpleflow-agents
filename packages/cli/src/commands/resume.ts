@@ -1,11 +1,12 @@
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import {
+  applyRunFlowMetadata,
   buildExprContext,
   evaluateOutgoingEdges,
   GateDecisionSchema,
   loadFlowByRef,
-  parseFlowScript,
+  parseRunFlowSnapshot,
   RunStore,
   SimpleFlowRunner,
   type CliEnvelope,
@@ -13,16 +14,17 @@ import {
   type RunState,
 } from "@simpleflow/core";
 import { getBoolFlag, getStringFlag, type ParsedArgs } from "../args.js";
+import { resolveRunStoreForCommand } from "./run-resolve.js";
 import { createStderrProgressReporter, resolveProgressMode } from "../progress.js";
 import { buildRunEnvelope, mapRunExitCode } from "./run.js";
 
 function loadFlowForDryRun(store: RunStore, state: RunState, cwd: string): Flow | undefined {
   const snapshot = store.loadFlowSnapshot(state.runId) ?? state.flowScript;
   if (snapshot) {
-    return parseFlowScript(snapshot);
+    return applyRunFlowMetadata(parseRunFlowSnapshot(state.runId, snapshot), state);
   }
   try {
-    return loadFlowByRef(state.flowFilePath ?? state.flowId, { cwd });
+    return applyRunFlowMetadata(loadFlowByRef(state.flowFilePath ?? state.flowId, { cwd }), state);
   } catch {
     return undefined;
   }
@@ -62,8 +64,9 @@ export async function handleResume(
   const dryRun = getBoolFlag(parsed.flags, "dry-run");
   const progressMode = resolveProgressMode(parsed.flags);
 
+  const { cwd: resolvedCwd, store } = resolveRunStoreForCommand(parsed, runId);
+
   if (dryRun) {
-    const store = new RunStore(cwd);
     const state = store.loadState(runId);
     if (state.status !== "WAITING_HUMAN" || !state.pendingGate) {
       throw new Error(`Run '${runId}' is '${state.status}', not WAITING_HUMAN.`);
@@ -83,7 +86,7 @@ export async function handleResume(
 
     let predictedRoutes: Array<{ to: string; edgeId: string; label?: string }> = [];
     if (decision.action !== "abort") {
-      const flow = loadFlowForDryRun(store, state, cwd);
+      const flow = loadFlowForDryRun(store, state, resolvedCwd);
       if (flow) {
         const simState: RunState = {
           ...state,
@@ -108,7 +111,7 @@ export async function handleResume(
         const { firedEdges } = evaluateOutgoingEdges(
           flow,
           pending.stepId,
-          buildExprContext(simState),
+          buildExprContext(simState, flow),
           simState.cursor
         );
         predictedRoutes = firedEdges.map((edge) => ({
@@ -140,8 +143,7 @@ export async function handleResume(
     };
   }
 
-  const runner = new SimpleFlowRunner(cwd);
-  const store = new RunStore(cwd);
+  const runner = new SimpleFlowRunner(resolvedCwd, { runsDir: store.runsDir });
   const progress = createStderrProgressReporter({
     mode: progressMode,
     runDirResolver: (id) => store.runDir(id),

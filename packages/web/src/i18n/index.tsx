@@ -85,7 +85,15 @@ export function I18nProvider({ children }: { children: ReactNode }) {
       }
       case "step.completed": {
         const flags = [
-          evt.noop ? "[NO_OP]" : "",
+          evt.ok === false
+            ? isZh
+              ? `[检查未通过 exit ${evt.exitCode ?? 1}]`
+              : `[CHECK FAIL exit ${evt.exitCode ?? 1}]`
+            : evt.ok === true
+              ? isZh
+                ? `[检查通过 exit ${evt.exitCode ?? 0}]`
+                : `[CHECK PASS exit ${evt.exitCode ?? 0}]`
+              : "",
           evt.degradedFromFork ? (isZh ? "[分叉降级]" : "[FORK->FRESH]") : "",
         ]
           .filter(Boolean)

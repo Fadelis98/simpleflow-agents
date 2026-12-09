@@ -2,6 +2,47 @@
 
 All notable changes to SimpleFlow are documented in this file.
 
+## [0.2.0] - 2026-12-10
+
+Major architecture and workflow convergence release: **4 orthogonal first-class node kinds** (`agent`, `synthesize`, `check`, `gate`), **4 verified pure-CLI drivers** (`claude`, `codex`, `pi`, `antigravity`), **Directory Packs & static linting**, **Web Studio edge routing overhaul**, and **3-Tier 9 Preset Flows + 4-Group 16 Built-in Lenses**.
+
+### Breaking Changes
+- **Pure-CLI Orchestrator & Removal of `tier: "api"` ([ADR 0007](docs/adr/0007-pure-cli-drivers-best-effort-readonly-and-packs.md))**:
+  - Removed Tier-2 raw HTTP decision API drivers (`anthropic`, `openai`, `gemini`, `deepseek` / `tier: "api"`) in favor of four verified pure-CLI coding agent drivers (`claude`, `codex`, `pi`, `antigravity` via `agy`) plus deterministic `mock`, using native CLI auth and zero-tool (`access=none`) synthesis.
+- **Removed `probe` Node Kind & `allow_noop`/`NO_OP:` Protocol ([ADR 0009](docs/adr/0009-remove-probe-node-and-converge-to-four-node-kinds.md))**:
+  - Converged `FlowNodeKindSchema` to 4 orthogonal first-class node kinds: `agent`, `synthesize`, `check`, and `gate`.
+  - Removed `probe` and `allow_noop`/`noop`/`allowNoop` across `.sf` DSL (`parseFlowScript` rejects `probe` with explicit `agent|synthesize|gate|check` diagnostic), strict JSON flow contracts (`FlowNodeSchema.strict()`), engine, all CLI drivers, SDK (`FlowBuilder.probe` / `SimpleFlowClient.probe`), CLI (`simpleflow call <agent|synthesize>`), Web Studio HUD/Inspector/i18n, and presets.
+  - **Legacy Persisted Run Snapshots (Unsupported)**: Pre-ADR-0009 run snapshots containing `probe` or `allow_noop` are not silently migrated; `resume`, `retry`, `fork`, and server run routes fail fast with `LegacyFlowSnapshotError` (`LEGACY_PROBE_SNAPSHOT`, HTTP `422`) referencing ADR 0009. Start a fresh run using the canonical replacement (`agent readonly mode=resume from=[<target>]`).
+- **Retired Legacy Preset Flows (`implement-review-gate`, `issue-to-delivery`)**:
+  - Replaced `implement-review-gate` with the upgraded ADR 0008 flagship `check-fix-review-gate` (deterministic `check` gate + 3-lens clean-room review + delta-disciplined `revise`) and `autonomous-deliver-converge` (headless autonomous check-review-fix convergence with explicit non-silent closeout).
+  - Retired monolithic `issue-to-delivery` in favor of composing `investigate-decide-gate` with `check-fix-review-gate` or `autonomous-deliver-converge`.
+
+### Added & Improved
+- **Deterministic `check` Node & Pack Resources ([ADR 0008](docs/adr/0008-deterministic-check-node-and-pack-resources.md))**:
+  - Added first-class `check` nodes (`cmd=[...]`, optional `sha256` fail-closed script integrity check, `timeout`, `schema=JsonObject`, `shell: false`, non-policing `SIMPLEFLOW_*` env, structured `ok`/`exitCode`/`outputText`/`data` outputs, and static `CHECK_UNGUARDED_OUTGOING` lint warning).
+  - Exposed `ok` and `exitCode` on `step.completed` events, `simpleflow run --json` outputs, CLI progress (`✗ ... FAIL (exit N)`), and Web Studio `RunStepCard`/`RunStreamList` badges, plus `FlowBuilder.check()` / `SimpleFlowClient.check()` SDK parity and step-boundary failure guards.
+- **Directory Packs, Static Linting & Single-Step Delegation**:
+  - Added lightweight directory packs (`packs/<name>/{flows,lenses,resources}/`) with `{{pack.resources}}` / `{{pack.name}}` interpolation, `SIMPLEFLOW_PACK_RESOURCES`, `simpleflow list --pack <name>`, and full `flowPack`/`flowResourcesDir` persistence across `retry`, `resume`, and `fork`.
+  - Added `simpleflow lint [path... | --all]` for static flow/pack/lens/loop/check verification, `simpleflow call <agent|synthesize>` for single-step external agent delegation with session flag validation, and repeatable `--inject-file <path>` on `run` and `call`.
+- **4 Verified Pure-CLI Drivers (`claude`, `codex`, `pi`, `antigravity`) & Live-Run Hardening**:
+  - Added `AntigravityCliDriver` (`agy`) and real NDJSON stream parsers across all 4 CLI drivers with best-effort `readonly` / `none` enforcement.
+  - Updated `CodexCliDriver` (`resolveCodexAccessArgs()`) to pass `-c approval_policy="never"` for non-interactive `readonly`/`write` runs (unless caller overrides approval flags), preventing headless approval stalls and startup warnings.
+  - Switched `AntigravityCliDriver` `readonly`/`none` to explicit `--settings` permission policies, added `result.denied_actions` fail-fast diagnostics, and added automatic read-only `<git-common-dir>` mount (`resolveLinkedWorktreeGitReadPaths`) for linked git worktrees.
+  - Added shared structured CLI exit error extraction (`formatCliExitError()` / `extractStructuredCliError()`) across all 4 CLI drivers and engine/driver empty-output fail-fast (`verifyDriverResult()`), preventing raw NDJSON-as-text fallback or silent exit-0 degradation on partial multi-vendor failures.
+- **3-Tier 9 Preset Flows & 4-Group 16 Built-in Engineering Lenses**:
+  - **16 Curated Engineering Lenses (4 Groups)**: Refined all 10 original Lenses and added 6 new Lenses (`trust-boundary-and-restraint`, `premise-and-overfitting-check`, `evidence-and-provenance-honesty`, `delta-closure-discipline`, `observable-verification-and-negative-control`, `rollout-cutover-and-reversibility`) with English canonical prompts, uniform anti-nitpick footers, and Tier-A `zh-CN` metadata.
+  - **9 Curated Preset Flows (3 Tiers)**:
+    - *Tier 1 Headless Review (`exit 0`)*: `pr-cross-vendor-review` (3-vendor `antigravity + codex + claude`), `pr-delta-reverify`, `doc-design-review`, `headless-diff-review`.
+    - *Tier 2 Autonomous Convergence (`exit 0`)*: `autonomous-deliver-converge` (`implement -> check_gate <-> fix_check -> 3-vendor review -> synth -> bounded auto_fix -> closeout_report`), tightened to `visits.synth <= 2` (`max=2`, 1 initial review + up to 2 fix-and-reverify rounds) with `synth ~>` and `auto_fix ~>` incremental closure context feedback.
+    - *Tier 3 Human Gates (`exit 20`)*: `diff-review-gate`, `investigate-decide-gate`, `check-fix-review-gate` (upgraded with `revise ~>` revision summary feedback and incremental closure review prompts), and `pr-convergence-fix`.
+    - Wired `observable-verification-and-negative-control` into `rev_contract` across all 6 code-review presets (`pr-cross-vendor-review`, `autonomous-deliver-converge`, `check-fix-review-gate`, `diff-review-gate`, `headless-diff-review`, `pr-convergence-fix`), balancing all 3 review branches at 4 Lenses each.
+  - **Orchestrator Skill & Guides Sync**: Updated `skills/simpleflow-orchestrator/SKILL.md`, `references/workflow-design.md`, `README.md`, `README.zh-CN.md`, `docs/guides/*`, and Web i18n with the 3 invocation regimes, 16 Lenses, bot-brokered `gate` checkpoint semantics, and preset adaptation guidance.
+- **Web Studio Edge Routing & Handle Binding Overhaul**:
+  - Repaired `SimpleNode` primary handle binding (`main-out`/`main-in` + `useUpdateNodeInternals`), added `ForwardEdge`, `BackEdge`, pure geometry/label-placement/routing modules, `~> Focus | All | Off` context edge mode, declaration-order-invariant back-edge detection (including entry-less cycles), and `packages/web/test/edgeRouting.test.ts` covering all 9 presets (TB & LR), grouped flows, and `measuredSizes`.
+- **Engine, CLI & Server Reliability**:
+  - Zero-default `visits.<nodeId>` across expression evaluation, outgoing edge routing, fork resolution, and `resume --dry-run`, plus static AST validation rejecting unknown `visits.<unknown_id>` references.
+  - Wired `RunLocator` across `status`/`inspect`/`resume`/`retry` for cross-repo run resolution, hardened `runs-index.jsonl` & test `SIMPLEFLOW_HOME` isolation, and distinguished missing runs (HTTP `404`) from corrupted `state.json` (HTTP `500`, `RUN_STATE_CORRUPT`) and pre-ADR-0009 snapshots (HTTP `422`, `LEGACY_PROBE_SNAPSHOT`).
+
 ## [0.1.0] - 2026-12-02
 
 Initial public release of **SimpleFlow**.

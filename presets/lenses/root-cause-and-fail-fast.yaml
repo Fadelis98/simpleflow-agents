@@ -14,4 +14,4 @@ prompt: |
   1. Root cause vs symptom patch: If an edge case should never happen under valid invariants, fix the source and fail fast rather than hiding it behind broad `catch {}`, `return null/[]`, or silent fallbacks.
   2. Diagnostic fidelity: On child-process, network, or file I/O failures, preserve command/endpoint context, exit/status codes, and stderr; never conflate "not found" with permission, network, or corruption errors.
   3. Sibling sweep: Whenever you uncover a root cause or error-swallowing bug, sweep neighboring modules and commands for the same pattern instead of reporting only a single spot.
-  If error handling is clean and fail-fast, respond starting with NO_OP.
+  If error handling is clean and fail-fast, explicitly state that no changes are needed and avoid inventing nitpicks.

@@ -1,61 +1,55 @@
-# Composite Exemplar 2 (Primitive A + Write-on-Demand) — PR / Candidate Convergence & Targeted Fix
-# Demonstrates:
-#   - Read-only cross-vendor convergence audit FIRST (no speculative writes)
-#   - Matching tools to providers: `codex` (OS read-only sandbox for git diff/tests) + `claude` (Read/Glob/Grep closure audit)
-#   - Human triage decides whether to `accept`, record `evidence_pending`, or trigger targeted `fix_residuals` (write)
-#   - Lightweight `probe` (`allow_noop`) check after targeted fixes before re-reviewing
-# Run `simpleflow doctor --json` first; replace `provider=codex` if only one CLI is installed.
+# Tier 3 — Composite (Read-Only First + Write-on-Demand): PR Convergence & Targeted Residual Fix
+# 3-vendor best-practice exemplar (antigravity + codex + claude):
+#   - Read-only cross-vendor convergence audit FIRST (zero speculative writes)
+#   - Human Triage Gate decides whether to `accept`, record `evidence_pending`, or trigger targeted `fix_residuals`
+#   - `fix_residuals` applies strict delta-closure discipline and feeds its summary back into re-review
+# Adapt providers to your local setup: replace `provider=antigravity` with `claude` if `agy` is unavailable (`simpleflow doctor`).
 
 flow pr-convergence-fix "PR Convergence Review -> Triage Gate -> Targeted Residual Fix"
-desc "Composite (A + Write-on-Demand): read-only cross-vendor convergence review -> Human Triage Gate -> optional targeted residual fix + probe -> re-review."
+desc "Tier 3 Read-Only First + Write-on-Demand: 3-vendor convergence review (antigravity + codex + claude) -> Triage Gate -> optional targeted residual fix -> re-review."
 coding_provider claude
 decision_provider claude
 max_steps 40
 concurrency 4
 
-node rev_contract agent name="Contract & Boundary Audit" readonly provider=codex mode=fresh lenses=[contract-drift-and-boundary-check, spec-completeness-audit] """
-Audit the candidate changes / PR branch in read-only mode (inspect git diff, contracts, and affected call sites).
-Identify contract drift, missing edge cases, or partial acceptance gaps for:
+node rev_arch agent name="Architecture & Boundary Audit (Antigravity)" readonly provider=antigravity mode=fresh lenses=[abstraction-level-check, long-term-health, mechanism-over-prompt, contract-drift-and-boundary-check] """
+Audit the candidate changes / PR branch in read-only mode for module boundaries, mechanism-over-prompt gaps, structural-simplicity tradeoffs, and external contract boundaries.
+Target focus: {{input.task}}
+"""
+
+node rev_contract agent name="Contract & Spec Audit (Codex)" readonly provider=codex mode=fresh lenses=[contract-drift-and-boundary-check, spec-completeness-audit, root-cause-and-fail-fast, observable-verification-and-negative-control] """
+Audit the candidate changes / PR branch in read-only mode anchored strictly to `git diff` and directly affected interfaces/call sites.
+Do NOT roam unrelated files. Identify contract drift, Mock-vs-Real mismatches, missed edge cases, and root-cause fail-fast gaps for:
 {{input.task}}
 """
 
-node rev_reliability agent name="Reliability & Test Audit" readonly provider=codex mode=fresh lenses=[root-cause-and-fail-fast, test-value-curation] """
-Audit error handling, recovery paths, and test signal-to-noise on the candidate changes in read-only mode.
-Distinguish passing verification commands from unverified claims for:
+node rev_reliability agent name="Reliability, Evidence & Closure Audit (Claude)" readonly provider=claude mode=fresh lenses=[root-cause-and-fail-fast, evidence-and-provenance-honesty, test-value-curation, merge-closure-audit] """
+Audit error handling, claim-vs-reality parity, test signal-to-noise, and merge closure hygiene (dead code, docs/specs/ADRs/scripts sync) on the candidate changes in read-only mode for:
 {{input.task}}
 """
 
-node rev_closure agent name="Closure & Hygiene Audit" readonly provider=claude mode=fresh lenses=[merge-closure-audit, long-term-health, signal-and-impact-calibration] """
-Audit merge readiness: dead code cleanup, documentation/ADR/Feature Map sync, and residual scope clarity for:
-{{input.task}}
-"""
-
-node synth synthesize name="Convergence Synthesis" from=[rev_contract, rev_reliability, rev_closure] access=none lenses=[signal-and-impact-calibration, tradeoff-over-patching] """
-Consolidate all convergence findings into deduplicated SynthesizeResult buckets:
-- `actionable`: concrete residual defects to fix before merge
-- `tradeoffs`: explicit owner decisions (include `conflictSummary` on disagreements)
+node synth synthesize name="Convergence Synthesis" provider=claude from=[rev_arch, rev_contract, rev_reliability] access=none lenses=[signal-and-impact-calibration, tradeoff-over-patching, trust-boundary-and-restraint] """
+Consolidate all 3-vendor convergence findings into deduplicated SynthesizeResult buckets:
+- `actionable`: concrete residual defects to fix before merge (zero `nit`)
+- `tradeoffs`: explicit owner decisions (always fill `conflictSummary` on disagreements)
 - `scopeRisks`: residual follow-ups or missing runtime/canary evidence
 - `noopNotes`: already-clean areas needing no changes
+Include `evidence_basis` and self-contained scenario explanations for 30-second triage.
 """
 
 node triage_gate gate name="Convergence Triage Gate" review=synth actions=[accept, fix_residuals, re_review, evidence_pending, abort] "Select residual items to fix and choose fix_residuals, or close cleanly with accept / evidence_pending / abort."
 
-node fix_residuals agent name="Fix Selected Residuals" provider=claude access=write mode=resume from=fix_residuals lenses=[root-cause-and-fail-fast, merge-closure-audit] """
+node fix_residuals agent name="Fix Selected Residuals" provider=claude access=write mode=resume from=fix_residuals lenses=[delta-closure-discipline, root-cause-and-fail-fast, merge-closure-audit] """
 Address ONLY the residual items selected at the Convergence Triage Gate and follow human guidance strictly.
-Run focused verification and report exact commands, results, and any remaining follow-ups.
+Close each selected item at its root cause, keep docs/specs/scripts synchronized, run focused verification, and report exact commands and observed outputs.
 Task: {{input.task}}
 """
 
-node verify_probe probe name="Residual Fix Probe" readonly provider=claude lenses=[merge-closure-audit] """
-Verify that the targeted residual fix cleanly addressed the selected items without introducing scope creep or stale docs.
-Respond starting with `NO_OP:` if ready for re-review.
-"""
-
-[rev_contract, rev_reliability, rev_closure] -> synth -> triage_gate
+[rev_arch, rev_contract, rev_reliability] -> synth -> triage_gate
 triage_gate -> fix_residuals when="steps.triage_gate.action == 'fix_residuals'" max=3 label="Fix Residuals"
-fix_residuals -> verify_probe -> [rev_contract, rev_reliability, rev_closure]
-triage_gate -> [rev_contract, rev_reliability, rev_closure] when="steps.triage_gate.action == 're_review'" max=2 label="Re-review"
+fix_residuals -> [rev_arch, rev_contract, rev_reliability]
+triage_gate -> [rev_arch, rev_contract, rev_reliability] when="steps.triage_gate.action == 're_review'" max=2 label="Re-review"
 
 synth ~> fix_residuals label="Convergence Findings"
-fix_residuals ~> [rev_contract, rev_reliability, rev_closure] label="Fix Summary"
-triage_gate ~> [rev_contract, rev_reliability, rev_closure, synth, fix_residuals] label="Triage History"
+fix_residuals ~> [rev_arch, rev_contract, rev_reliability] label="Fix Summary"
+triage_gate ~> [rev_arch, rev_contract, rev_reliability, synth, fix_residuals] label="Triage History"

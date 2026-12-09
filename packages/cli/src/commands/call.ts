@@ -9,14 +9,14 @@ import {
   type OutputSchemaRef,
   type StepRecord,
 } from "@simpleflow/core";
-import { getBoolFlag, getStringFlag, type ParsedArgs } from "../args.js";
+import { getBoolFlag, getStringArrayFlag, getStringFlag, type ParsedArgs } from "../args.js";
 
 export async function handleCall(
   parsed: ParsedArgs
 ): Promise<{ exitCode: number; envelope: CliEnvelope; humanText: string }> {
   const kind = parsed.positionals[0];
-  if (!kind || !["agent", "probe", "synthesize"].includes(kind)) {
-    throw new Error("Usage: simpleflow call <agent|probe|synthesize> --prompt \"...\" [options]");
+  if (!kind || !["agent", "synthesize"].includes(kind)) {
+    throw new Error("Usage: simpleflow call <agent|synthesize> --prompt \"...\" [options]");
   }
 
   const cwd = resolve(getStringFlag(parsed.flags, "cwd") ?? process.cwd());
@@ -24,7 +24,14 @@ export async function handleCall(
   const provider = getStringFlag(parsed.flags, "provider");
   const model = getStringFlag(parsed.flags, "model");
   const prompt = getStringFlag(parsed.flags, "prompt");
-  const inject = getStringFlag(parsed.flags, "inject");
+  const injectBase = getStringFlag(parsed.flags, "inject");
+  const injectFiles = getStringArrayFlag(parsed, "inject-file");
+  const injectParts: string[] = [];
+  if (injectBase) injectParts.push(injectBase);
+  for (const filePath of injectFiles) {
+    injectParts.push(readFileSync(resolve(cwd, filePath), "utf8"));
+  }
+  const inject = injectParts.length > 0 ? injectParts.join("\n\n") : undefined;
   const sessionId = getStringFlag(parsed.flags, "session-id");
   const accessRaw = getStringFlag(parsed.flags, "access");
   const access: NodeAccess | undefined = accessRaw ? NodeAccessSchema.parse(accessRaw) : undefined;
@@ -38,8 +45,20 @@ export async function handleCall(
   const schemaRaw = getStringFlag(parsed.flags, "output-schema");
   const fromFileRaw = getStringFlag(parsed.flags, "from-file");
 
-  if ((kind === "agent" || kind === "probe") && (!prompt || !prompt.trim())) {
+  if (kind === "agent" && (!prompt || !prompt.trim())) {
     throw new Error(`'simpleflow call ${kind}' requires '--prompt <text>'.`);
+  }
+
+  const agentMode = kind === "agent" ? (modeRaw ? SessionModeSchema.parse(modeRaw) : "fresh") : undefined;
+  if (kind === "agent") {
+    if (sessionId && agentMode === "fresh") {
+      throw new Error(
+        "'--session-id' cannot be combined with '--mode fresh' (default). Pass '--mode resume' or '--mode fork' explicitly."
+      );
+    }
+    if ((agentMode === "fork" || agentMode === "resume") && !sessionId) {
+      throw new Error(`'simpleflow call agent --mode ${agentMode}' requires '--session-id <id>'.`);
+    }
   }
 
   let outputSchema: OutputSchemaRef | undefined;
@@ -72,27 +91,12 @@ export async function handleCall(
 
   let record: StepRecord;
   if (kind === "agent") {
-    const mode = modeRaw ? SessionModeSchema.parse(modeRaw) : "fresh";
     record = await client.agent({
       id,
       provider,
       model,
       prompt: prompt!,
-      mode,
-      from: sessionId ? "__cli_session" : undefined,
-      access: access ?? (readonlyFlag ? "readonly" : undefined),
-      lenses,
-      inject,
-      outputSchema,
-    });
-  } else if (kind === "probe") {
-    const mode = modeRaw ? SessionModeSchema.parse(modeRaw) : "resume";
-    record = await client.probe({
-      id,
-      provider,
-      model,
-      prompt: prompt!,
-      mode,
+      mode: agentMode!,
       from: sessionId ? "__cli_session" : undefined,
       access: access ?? (readonlyFlag ? "readonly" : undefined),
       lenses,

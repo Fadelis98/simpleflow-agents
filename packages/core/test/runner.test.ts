@@ -2,17 +2,31 @@ import assert from "node:assert/strict";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import test from "node:test";
+import test, { after, before } from "node:test";
 import { SimpleFlowRunner } from "../src/engine/index.js";
+import { parseFlowScript, validateFlowGraph } from "../src/dsl/index.js";
 import { ProviderRegistry, type DriverInvokeRequest, type DriverInvokeResult, type ProviderDriver } from "../src/providers/index.js";
 import { loadConfig, loadLenses } from "../src/store/index.js";
 
-test("runner: executes implement-review-gate graph with Gate -> revise_resume -> saveNoteAsLens -> approve", async () => {
+let prevHome: string | undefined;
+let testHome: string;
+before(() => {
+  prevHome = process.env.SIMPLEFLOW_HOME;
+  testHome = mkdtempSync(join(tmpdir(), "sf-test-home-"));
+  process.env.SIMPLEFLOW_HOME = testHome;
+});
+after(() => {
+  if (prevHome === undefined) delete process.env.SIMPLEFLOW_HOME;
+  else process.env.SIMPLEFLOW_HOME = prevHome;
+  rmSync(testHome, { recursive: true, force: true });
+});
+
+test("runner: executes check-fix-review-gate graph with Gate -> revise -> saveNoteAsLens -> approve", async () => {
   const dir = mkdtempSync(join(tmpdir(), "sf-runner-"));
   try {
     const runner = new SimpleFlowRunner(dir);
     const s1 = await runner.startRun({
-      flowRef: "implement-review-gate",
+      flowRef: "check-fix-review-gate",
       cwd: dir,
       input: { task: "Implement feature X" },
     });
@@ -21,11 +35,12 @@ test("runner: executes implement-review-gate graph with Gate -> revise_resume ->
     assert.equal(s1.pendingGate?.stepId, "human_gate");
     assert.equal(s1.pendingGate?.iteration, 1);
     assert.equal(s1.steps.implement?.status, "COMPLETED");
-    assert.equal(s1.steps.revise_resume, undefined);
+    assert.equal(s1.steps.check_gate?.status, "COMPLETED");
+    assert.equal(s1.steps.revise, undefined);
     assert.equal(s1.steps.synth?.status, "COMPLETED");
 
     const s2 = await runner.resumeRun(s1.runId, {
-      action: "revise_resume",
+      action: "revise",
       selectedItemIds: ["F1"],
       humanNote: "Keep stateless; only fix input validation.",
       saveNoteAsLens: {
@@ -37,12 +52,12 @@ test("runner: executes implement-review-gate graph with Gate -> revise_resume ->
 
     assert.equal(s2.status, "WAITING_HUMAN");
     assert.equal(s2.pendingGate?.iteration, 2);
-    assert.equal(s2.steps.revise_resume?.status, "COMPLETED");
-    assert.equal(s2.steps.revise_resume?.sessionMode, "resume");
+    assert.equal(s2.steps.revise?.status, "COMPLETED");
+    assert.equal(s2.steps.revise?.sessionMode, "resume");
     assert.equal(
-      s2.steps.revise_resume?.sessionId,
+      s2.steps.revise?.sessionId,
       s1.steps.implement?.sessionId,
-      "revise_resume must inherit sessionId from implement"
+      "revise must inherit sessionId from implement"
     );
 
     const lenses = loadLenses({ cwd: dir });
@@ -128,7 +143,7 @@ plan -> audit
     assert.deepEqual(extracted.steps.plan?.data, { items: ["alpha", "beta"] });
 
     const paused = await runner.startRun({
-      flowRef: "implement-review-gate",
+      flowRef: "check-fix-review-gate",
       cwd: dir,
       input: { task: "Verify overrides" },
       stepOverrides: {
@@ -140,7 +155,7 @@ plan -> audit
     });
     assert.equal(paused.status, "WAITING_HUMAN");
     assert.equal(paused.steps.rev_arch?.status, "COMPLETED");
-    assert.equal(paused.steps.rev_spec?.status, "COMPLETED");
+    assert.equal(paused.steps.rev_reliability?.status, "COMPLETED");
 
     const forked = await runner.forkAndRun(paused.runId, "synth");
     assert.equal(forked.status, "WAITING_HUMAN");
@@ -218,6 +233,83 @@ build_b -> follow_up
     assert.doesNotMatch(followUpPrompt, /Use Option B and keep API surface minimal\./);
     assert.doesNotMatch(followUpPrompt, /Verify extra invariant\./);
     assert.match(followUpPrompt, /Follow-up after option_b/);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("runner & validator: visits.<unvisited_node> defaults to 0 across loops/forks and unknown visits.<id> fails validation", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "sf-visits-zero-"));
+  try {
+    const script = `flow check-fix-escape "Check Fix Escape"
+
+node check_pkg check cmd=["${process.execPath}", "-e", "process.exit(1)"]
+node fix_pkg agent provider=mock "Fix package"
+node failed_report agent provider=mock "Report failure"
+
+check_pkg -> fix_pkg when="!steps.check_pkg.ok && visits.fix_pkg < 2" max=5
+fix_pkg -> check_pkg max=5
+check_pkg -> failed_report when="!steps.check_pkg.ok && visits.fix_pkg >= 2"
+check_pkg ~> [fix_pkg, failed_report]
+`;
+    const flow = parseFlowScript(script);
+    const validRes = validateFlowGraph(flow, []);
+    assert.equal(validRes.ok, true);
+    assert.equal(validRes.warnings.length, 0, "valid downstream visits.<nodeId> must emit 0 false warnings");
+
+    const runner = new SimpleFlowRunner(dir);
+    const done = await runner.startRun({ script, cwd: dir });
+    assert.equal(done.status, "COMPLETED");
+    assert.equal(done.cursor.nodeVisitCounts.fix_pkg, 2);
+    assert.equal(done.cursor.nodeVisitCounts.check_pkg, 3);
+    assert.equal(done.steps.failed_report?.status, "COMPLETED");
+    assert.deepEqual(done.cursor.executionOrder, [
+      "check_pkg",
+      "fix_pkg",
+      "check_pkg",
+      "fix_pkg",
+      "check_pkg",
+      "failed_report",
+    ]);
+
+    // Forking at a gate whose outgoing edge checks visits.<unvisited_node> < 2 also defaults visits to 0
+    const forkScript = `flow visits-fork
+node start agent provider=mock "Start"
+node next_step agent provider=mock "Next"
+node fallback agent provider=mock "Fallback"
+start -> next_step when="visits.next_step < 1"
+start -> fallback when="visits.next_step >= 1"
+`;
+    const baseRun = await runner.startRun({ script: forkScript, cwd: dir });
+    assert.equal(baseRun.status, "COMPLETED");
+    assert.equal(baseRun.steps.next_step?.status, "COMPLETED");
+    assert.equal(baseRun.steps.fallback, undefined);
+
+    const forkedRun = await runner.forkAndRun(baseRun.runId, "start");
+    assert.equal(forkedRun.status, "COMPLETED");
+    assert.equal(forkedRun.steps.next_step?.status, "COMPLETED");
+    assert.equal(forkedRun.steps.fallback, undefined);
+
+    // Static validation rejects typo in visits.<unknown_node>
+    const badVisitsFlow = parseFlowScript(`flow bad-visits
+node check_pkg check cmd=["${process.execPath}", "-e", "process.exit(1)"]
+node fix_pkg agent provider=mock "Fix"
+check_pkg -> fix_pkg when="!steps.check_pkg.ok && visits.fix_pkg_typo < 3"
+`);
+    const badRes = validateFlowGraph(badVisitsFlow, []);
+    assert.equal(badRes.ok, false);
+    if (!badRes.ok) {
+      assert.ok(badRes.errors.some((e) => e.includes("visits.fix_pkg_typo")));
+    }
+
+    // String literals mentioning "visits.fake" must not trigger false validation errors
+    const stringLiteralFlow = parseFlowScript(`flow literal-visits
+node a agent provider=mock "A"
+node b agent provider=mock "B"
+a -> b when="steps.a.outputText != 'visits.not_a_node'"
+`);
+    const litRes = validateFlowGraph(stringLiteralFlow, []);
+    assert.equal(litRes.ok, true);
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }

@@ -1,7 +1,7 @@
 {
   "id": "gate-revise-approve",
-  "description": "Graph implement -> parallel review -> synth -> gate -> revise_resume + saveNoteAsLens -> approve loop.",
-  "flow": "implement-review-gate",
+  "description": "check-fix-review-gate implement -> check_gate -> parallel 3-lens review -> synth -> human_gate -> revise + saveNoteAsLens -> check_gate -> approve loop.",
+  "flow": "check-fix-review-gate",
   "input": { "task": "Implement deterministic validation module" },
   "extraLenses": ["long-term-health"],
   "inject": "Keep public surface minimal.",
@@ -11,14 +11,14 @@
       "expectStatus": "WAITING_HUMAN",
       "expectGateStep": "human_gate",
       "expectIteration": 1,
-      "expectCompletedSteps": ["implement", "rev_arch", "rev_health", "rev_spec", "synth"],
-      "expectNotExecutedSteps": ["revise_resume", "revise_fresh"],
+      "expectCompletedSteps": ["implement", "check_gate", "rev_arch", "rev_contract", "rev_reliability", "synth"],
+      "expectNotExecutedSteps": ["fix", "revise"],
       "expectSynthVerdict": "NEEDS_HUMAN_TRADEOFF"
     },
     {
       "action": "resume",
       "decision": {
-        "action": "revise_resume",
+        "action": "revise",
         "selectedItemIds": ["F1"],
         "humanNote": "Keep stateless per-call read; fix boundary validation only.",
         "saveNoteAsLens": {
@@ -29,9 +29,9 @@
       },
       "expectStatus": "WAITING_HUMAN",
       "expectIteration": 2,
-      "expectCompletedSteps": ["revise_resume", "synth"],
-      "expectNotExecutedSteps": ["revise_fresh"],
-      "expectVisitCount": { "implement": 1, "revise_resume": 1, "synth": 2 },
+      "expectCompletedSteps": ["revise", "check_gate", "synth"],
+      "expectNotExecutedSteps": ["fix"],
+      "expectVisitCount": { "implement": 1, "revise": 1, "check_gate": 2, "synth": 2 },
       "expectSavedLensId": "golden-stateless-lens",
       "expectSynthVerdict": "PASS"
     },

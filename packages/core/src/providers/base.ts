@@ -19,6 +19,9 @@ export function extractSessionIdFromLine(line: string): string | undefined {
     const evt = JSON.parse(trimmed) as Record<string, unknown>;
     if (typeof evt.session_id === "string" && evt.session_id.length > 0) return evt.session_id;
     if (typeof evt.thread_id === "string" && evt.thread_id.length > 0) return evt.thread_id;
+    if (typeof evt.conversation_id === "string" && evt.conversation_id.length > 0) return evt.conversation_id;
+    if (evt.type === "session" && typeof evt.id === "string" && evt.id.length > 0) return evt.id;
+    if (typeof evt.sessionId === "string" && evt.sessionId.length > 0) return evt.sessionId;
   } catch {
     return undefined;
   }
@@ -161,59 +164,6 @@ export function spawnStreamingCli(opts: SpawnCliOptions): Promise<SpawnCliResult
   });
 }
 
-export type FetchLike = (input: string | URL, init?: RequestInit) => Promise<Response>;
-
-export interface PostJsonOptions {
-  url: string;
-  headers: Record<string, string>;
-  body: unknown;
-  timeoutMs?: number;
-  signal?: AbortSignal;
-  fetchImpl?: FetchLike;
-  providerLabel: string;
-}
-
-export async function postJsonFetch(opts: PostJsonOptions): Promise<unknown> {
-  const fetchFn = opts.fetchImpl ?? (globalThis.fetch as FetchLike);
-  if (typeof fetchFn !== "function") {
-    throw new Error("Global fetch is unavailable in this runtime.");
-  }
-
-  const controller = new AbortController();
-  const timeoutMs = opts.timeoutMs ?? 60_000;
-  const timer = setTimeout(() => controller.abort(new Error("Request timeout")), timeoutMs);
-
-  const forwardAbort = () => controller.abort(opts.signal?.reason);
-  if (opts.signal) {
-    if (opts.signal.aborted) {
-      clearTimeout(timer);
-      throw new Error(`${opts.providerLabel} request aborted.`);
-    }
-    opts.signal.addEventListener("abort", forwardAbort, { once: true });
-  }
-
-  try {
-    const resp = await fetchFn(opts.url, {
-      method: "POST",
-      headers: {
-        "content-type": "application/json",
-        ...opts.headers,
-      },
-      body: JSON.stringify(opts.body),
-      signal: controller.signal,
-    });
-
-    const rawText = await resp.text();
-    if (!resp.ok) {
-      throw new Error(`${opts.providerLabel} API returned HTTP ${resp.status}: ${rawText.slice(0, 500)}`);
-    }
-    return JSON.parse(rawText) as unknown;
-  } finally {
-    clearTimeout(timer);
-    opts.signal?.removeEventListener("abort", forwardAbort);
-  }
-}
-
 export function extractJsonFromText(text: string): unknown | undefined {
   const trimmed = text.trim();
   if (!trimmed) return undefined;
@@ -262,6 +212,184 @@ export function emitAssistantStream(
 ): void {
   if (!onStream || !text) return;
   onStream({ stream: "assistant", chunk: text });
+}
+
+export function formatStderrSnippet(stderr: string, maxChars = 400): string {
+  const trimmed = stderr.trim();
+  if (!trimmed) return "";
+  return trimmed.length <= maxChars ? trimmed : `${trimmed.slice(0, maxChars)}…`;
+}
+
+export function formatTailSnippet(text: string, maxChars = 1500): string {
+  const trimmed = text.trim();
+  if (!trimmed) return "";
+  return trimmed.length <= maxChars ? trimmed : `…${trimmed.slice(-maxChars)}`;
+}
+
+export type CliErrorProviderKind = "codex" | "claude" | "antigravity" | "pi";
+
+function asJsonRecord(value: unknown): Record<string, unknown> | undefined {
+  return value && typeof value === "object" && !Array.isArray(value)
+    ? (value as Record<string, unknown>)
+    : undefined;
+}
+
+function nonEmptyStr(value: unknown): string | undefined {
+  if (typeof value !== "string") return undefined;
+  const trimmed = value.trim();
+  return trimmed.length > 0 ? trimmed : undefined;
+}
+
+function extractErrorFieldText(value: unknown): string | undefined {
+  const direct = nonEmptyStr(value);
+  if (direct) return direct;
+  if (Array.isArray(value)) {
+    const parts: string[] = [];
+    for (const item of value) {
+      const part = extractErrorFieldText(item);
+      if (part && !parts.includes(part)) parts.push(part);
+    }
+    return parts.length > 0 ? parts.join("; ") : undefined;
+  }
+  const rec = asJsonRecord(value);
+  if (!rec) return undefined;
+  return (
+    nonEmptyStr(rec.message) ??
+    extractErrorFieldText(rec.error) ??
+    nonEmptyStr(rec.detail) ??
+    nonEmptyStr(rec.code)
+  );
+}
+
+function extractDeniedActionNames(raw: unknown): string[] {
+  if (!Array.isArray(raw)) return [];
+  const names: string[] = [];
+  for (const entry of raw) {
+    let name = nonEmptyStr(entry) ?? "";
+    if (!name) {
+      const rec = asJsonRecord(entry);
+      if (rec) name = nonEmptyStr(rec.action) ?? nonEmptyStr(rec.display_name) ?? "";
+    }
+    if (name && !names.includes(name)) names.push(name);
+  }
+  return names;
+}
+
+function pushUnique(target: string[], message: string | undefined): void {
+  if (!message) return;
+  if (!target.includes(message)) target.push(message);
+}
+
+export function extractStructuredCliError(providerKind: CliErrorProviderKind, stdout: string): string | undefined {
+  const primary: string[] = [];
+  const secondary: string[] = [];
+
+  for (const rawLine of stdout.split(/\r?\n/)) {
+    const line = rawLine.trim();
+    if (!line.startsWith("{")) continue;
+    let evt: Record<string, unknown> | undefined;
+    try {
+      evt = asJsonRecord(JSON.parse(line) as unknown);
+    } catch {
+      continue;
+    }
+    if (!evt) continue;
+
+    if (providerKind === "codex") {
+      if (evt.type === "turn.failed") {
+        pushUnique(primary, extractErrorFieldText(evt.error) ?? nonEmptyStr(evt.message));
+      } else if (asJsonRecord(evt.payload)?.type === "task_complete") {
+        pushUnique(primary, extractErrorFieldText(asJsonRecord(evt.payload)?.error));
+      } else if (evt.type === "error") {
+        pushUnique(secondary, nonEmptyStr(evt.message) ?? extractErrorFieldText(evt.error));
+      } else {
+        pushUnique(secondary, extractErrorFieldText(evt.error));
+      }
+    } else if (providerKind === "claude") {
+      if (evt.type === "result" && evt.is_error === true) {
+        const parts: string[] = [];
+        const resText = nonEmptyStr(evt.result);
+        const errList = extractErrorFieldText(evt.errors);
+        if (resText) parts.push(resText);
+        if (errList && !parts.some((p) => p.includes(errList))) parts.push(errList);
+        pushUnique(primary, parts.length > 0 ? parts.join("; ") : extractErrorFieldText(evt.error));
+      } else if (evt.type === "error") {
+        pushUnique(secondary, extractErrorFieldText(evt.error) ?? nonEmptyStr(evt.message));
+      } else {
+        pushUnique(secondary, extractErrorFieldText(evt.error));
+      }
+    } else if (providerKind === "antigravity") {
+      const res = asJsonRecord(evt.result);
+      if (res) {
+        const status = nonEmptyStr(res.status);
+        const denied = extractDeniedActionNames(res.denied_actions);
+        const deniedNote = denied.length > 0 ? `denied actions: [${denied.join(", ")}]` : undefined;
+        if (status && status !== "SUCCESS") {
+          const detail = nonEmptyStr(res.response) ?? extractErrorFieldText(res.error) ?? nonEmptyStr(res.message);
+          const base = detail ? `status '${status}': ${detail}` : `status '${status}'`;
+          pushUnique(primary, deniedNote ? `${base} (${deniedNote})` : base);
+        } else if (deniedNote) {
+          pushUnique(primary, deniedNote);
+        } else {
+          pushUnique(secondary, extractErrorFieldText(res.error));
+        }
+      }
+      pushUnique(secondary, evt.type === "error" ? (extractErrorFieldText(evt.error) ?? nonEmptyStr(evt.message)) : extractErrorFieldText(evt.error));
+    } else {
+      if (evt.type === "error") {
+        pushUnique(primary, nonEmptyStr(evt.message) ?? extractErrorFieldText(evt.error));
+      } else if (nonEmptyStr(evt.errorMessage)) {
+        pushUnique(primary, nonEmptyStr(evt.errorMessage));
+      } else if (nonEmptyStr(asJsonRecord(evt.message)?.errorMessage)) {
+        pushUnique(primary, nonEmptyStr(asJsonRecord(evt.message)?.errorMessage));
+      } else {
+        pushUnique(secondary, extractErrorFieldText(evt.error));
+      }
+    }
+  }
+
+  if (primary.length > 0) return primary.slice(-2).join("; ");
+  if (secondary.length > 0) return secondary[secondary.length - 1];
+  return undefined;
+}
+
+export function formatCliExitError(opts: {
+  providerKind: CliErrorProviderKind;
+  providerLabel: string;
+  exitCode: number;
+  stdout: string;
+  stderr: string;
+}): string {
+  const prefix = `${opts.providerLabel} CLI exited with code ${opts.exitCode}`;
+  const structured = extractStructuredCliError(opts.providerKind, opts.stdout);
+  if (structured) {
+    const primaryMsg = formatTailSnippet(structured, 1500);
+    const stderrTail = formatTailSnippet(opts.stderr, 400);
+    const isDuplicate =
+      stderrTail.length > 0 &&
+      (primaryMsg.toLowerCase().includes(stderrTail.toLowerCase()) ||
+        stderrTail.toLowerCase().includes(primaryMsg.toLowerCase()));
+    const suffix = stderrTail && !isDuplicate ? ` (stderr: ${stderrTail})` : "";
+    return `${prefix}: ${primaryMsg}${suffix}`;
+  }
+  const fallback = formatTailSnippet(opts.stderr, 1500) || formatTailSnippet(opts.stdout, 1500);
+  return fallback ? `${prefix}: ${fallback}` : `${prefix}: (no output)`;
+}
+
+export function resolveStructuredCliText(opts: {
+  providerLabel: string;
+  parsedText: string;
+  eventsCount: number;
+  stdout: string;
+  stderr: string;
+}): string {
+  if (opts.parsedText) return opts.parsedText;
+  if (opts.eventsCount > 0) {
+    const stderrSnippet = formatStderrSnippet(opts.stderr);
+    const suffix = stderrSnippet ? ` (stderr: ${stderrSnippet})` : "";
+    throw new Error(`${opts.providerLabel} CLI completed without producing any assistant response.${suffix}`);
+  }
+  return opts.stdout.trim();
 }
 
 export interface CliFlagToken {
@@ -335,15 +463,10 @@ export async function captureGitDirtySnapshot(cwd: string): Promise<string | nul
   return state.status === "ok" ? state.snapshot : null;
 }
 
-export function resolveApiKey(apiKeyEnv: string | undefined, fallbackEnvs: string[], label: string): string {
-  const candidates = [apiKeyEnv, ...fallbackEnvs].filter((v): v is string => Boolean(v));
-  for (const envName of candidates) {
-    const val = process.env[envName];
-    if (val && val.trim().length > 0) {
-      return val.trim();
-    }
-  }
-  throw new Error(
-    `Missing API key for ${label}. Export one of [${candidates.join(", ")}] in your shell environment (SimpleFlow does not auto-load .env files).`
-  );
+export const READONLY_WORKSPACE_CONSTRAINT =
+  "READ-ONLY CONSTRAINT: Do NOT modify, create, or delete any files in the target repository workspace. Any temporary writes, scripts, or probes must live strictly inside /tmp.";
+
+export function applyReadonlyPromptConstraint(prompt: string, access: "none" | "readonly" | "write"): string {
+  if (access !== "readonly") return prompt;
+  return `${READONLY_WORKSPACE_CONSTRAINT}\n\n${prompt}`;
 }

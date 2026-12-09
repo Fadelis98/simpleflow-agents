@@ -12,3 +12,6 @@
 | [0004](0004-graph-script-dsl-sdk-and-visual-canvas.md) | Flat Graph Script DSL, Dual-Layer SDK/CLI, and Interactive Visual Canvas | Accepted | 2026-12-01 |
 | [0005](0005-node-access-and-context-edges.md) | Orchestrable Node Access Enforcement and Explicit Context Edges | Accepted | 2026-12-01 |
 | [0006](0006-multi-project-control-plane-and-three-tier-assets.md) | User-Level Multi-Project Control Plane and Three-Tier Asset Scopes | Accepted | 2026-12-01 |
+| [0007](0007-pure-cli-drivers-best-effort-readonly-and-packs.md) | Pure-CLI Provider Architecture, Best-Effort `readonly`, and Directory Packs | Accepted | 2026-12-07 |
+| [0008](0008-deterministic-check-node-and-pack-resources.md) | Deterministic `check` Node and Optional `packs/<name>/resources/` | Accepted | 2026-12-07 |
+| [0009](0009-remove-probe-node-and-converge-to-four-node-kinds.md) | Remove `probe` Node Kind and Converge to 4 Orthogonal Node Kinds | Accepted | 2026-12-08 |

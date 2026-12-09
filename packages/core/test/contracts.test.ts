@@ -5,6 +5,7 @@ import {
   GateDecisionSchema,
   GraphCursorSchema,
   LensSchema,
+  SimpleFlowConfigSchema,
   SynthesizeResultSchema,
 } from "../src/contracts/index.js";
 import { validateFlowGraph } from "../src/dsl/index.js";
@@ -90,4 +91,25 @@ test("contracts: validateFlowGraph catches invalid expressions, missing edges, a
     assert.ok(check.errors.some((e) => e.includes("ghost")));
     assert.ok(check.errors.some((e) => e.includes("invalid 'when'")));
   }
+});
+
+test("contracts: SimpleFlowConfigSchema defaults defaultDecisionProvider to defaultCodingProvider and rejects tier: api", () => {
+  const defaulted = SimpleFlowConfigSchema.parse({ defaultCodingProvider: "claude" });
+  assert.equal(defaulted.defaultCodingProvider, "claude");
+  assert.equal(defaulted.defaultDecisionProvider, "claude");
+
+  const explicit = SimpleFlowConfigSchema.parse({
+    defaultCodingProvider: "codex",
+    defaultDecisionProvider: "antigravity",
+  });
+  assert.equal(explicit.defaultCodingProvider, "codex");
+  assert.equal(explicit.defaultDecisionProvider, "antigravity");
+
+  assert.throws(() =>
+    SimpleFlowConfigSchema.parse({
+      providers: {
+        legacy: { tier: "api", kind: "openai", model: "gpt-4o" },
+      },
+    })
+  );
 });

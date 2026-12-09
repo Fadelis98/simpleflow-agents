@@ -1,7 +1,7 @@
-import type { NodeAccess, OutputSchemaRef, SessionMode } from "../contracts/index.js";
+import type { FlowNodeKind, NodeAccess, OutputSchemaRef, SessionMode } from "../contracts/index.js";
 
 export interface DriverCapabilities {
-  tier: "cli" | "api";
+  tier: "cli";
   supportsResume: boolean;
   supportsFork: boolean;
   supportsStreaming: boolean;
@@ -16,7 +16,6 @@ export interface StreamChunk {
 export interface MockStepBehavior {
   text?: string;
   data?: unknown;
-  noop?: boolean;
   error?: string;
   degradeFork?: boolean;
 }
@@ -25,7 +24,7 @@ export interface DriverInvokeRequest {
   providerId: string;
   cwd: string;
   stepId: string;
-  stepType: string;
+  stepType: FlowNodeKind;
   branchId?: string;
   iteration?: number;
   prompt: string;
@@ -35,7 +34,6 @@ export interface DriverInvokeRequest {
   resumeSummary?: string;
   access?: NodeAccess;
   readonly?: boolean;
-  allowNoop?: boolean;
   model?: string;
   outputSchema?: OutputSchemaRef;
   timeoutMs?: number;
@@ -52,7 +50,6 @@ export interface DriverInvokeResult {
   data?: unknown;
   sessionId?: string;
   degradedFromFork?: boolean;
-  noop?: boolean;
   durationMs: number;
   rawEvents?: unknown[];
 }

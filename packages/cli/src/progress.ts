@@ -219,11 +219,18 @@ export function createStderrProgressReporter(opts?: {
             ts: event.ts,
             stepId: event.stepId,
             durationMs: event.durationMs,
-            ...(event.noop ? { noop: true } : {}),
+            ...(event.ok !== undefined ? { ok: event.ok } : {}),
+            ...(event.exitCode !== undefined ? { exitCode: event.exitCode } : {}),
           });
         } else {
           const dur = event.durationMs !== undefined ? ` (${(event.durationMs / 1000).toFixed(1)}s)` : "";
-          emitLine(`[${t}] ✓ ${event.stepId}${dur}${event.noop ? " [NO_OP]" : ""}`);
+          if (event.ok === false) {
+            emitLine(`[${t}] ✗ ${event.stepId}${dur} FAIL (exit ${event.exitCode ?? 1})`);
+          } else if (event.ok === true) {
+            emitLine(`[${t}] ✓ ${event.stepId}${dur} PASS (exit ${event.exitCode ?? 0})`);
+          } else {
+            emitLine(`[${t}] ✓ ${event.stepId}${dur}`);
+          }
         }
         break;
       }

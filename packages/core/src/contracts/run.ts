@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { NodeAccessSchema } from "./access.js";
 import { GateActionSchema, GateDecisionSchema, SynthesizeResultSchema } from "./review.js";
-import { SessionModeSchema } from "./flow.js";
+import { FlowNodeKindSchema, SessionModeSchema } from "./flow.js";
 
 export const RunStatusSchema = z.enum([
   "PENDING",
@@ -23,16 +23,22 @@ export const StepStatusSchema = z.enum([
 
 export const StepRecordSchema = z.object({
   id: z.string(),
-  type: z.string(),
+  type: FlowNodeKindSchema,
   status: StepStatusSchema,
   iteration: z.number().int().positive().optional(),
   provider: z.string().optional(),
+  model: z.string().optional(),
+  lenses: z.array(z.string()).optional(),
+  artifactPath: z.string().optional(),
   sessionId: z.string().optional(),
   sessionMode: SessionModeSchema.optional(),
   degradedFromFork: z.boolean().optional(),
-  noop: z.boolean().optional(),
   outputText: z.string().optional(),
   data: z.unknown().optional(),
+  exitCode: z.number().int().optional(),
+  ok: z.boolean().optional(),
+  command: z.array(z.string()).optional(),
+  scriptSha256: z.string().optional(),
   action: GateActionSchema.optional(),
   decision: GateDecisionSchema.optional(),
   error: z.string().optional(),
@@ -107,6 +113,8 @@ export const RunStateSchema = z.object({
   flowId: z.string(),
   flowName: z.string(),
   flowFilePath: z.string().optional(),
+  flowPack: z.string().optional(),
+  flowResourcesDir: z.string().optional(),
   flowScript: z.string().optional(),
   cwd: z.string(),
   status: RunStatusSchema,
@@ -145,7 +153,7 @@ export const RunEventSchema = z.discriminatedUnion("type", [
     ts: z.string(),
     runId: z.string(),
     stepId: z.string(),
-    stepType: z.string(),
+    stepType: FlowNodeKindSchema,
     provider: z.string().optional(),
     iteration: z.number().int().positive().optional(),
     branchId: z.string().optional(),
@@ -167,7 +175,8 @@ export const RunEventSchema = z.discriminatedUnion("type", [
     iteration: z.number().int().positive().optional(),
     sessionId: z.string().optional(),
     degradedFromFork: z.boolean().optional(),
-    noop: z.boolean().optional(),
+    ok: z.boolean().optional(),
+    exitCode: z.number().int().optional(),
     durationMs: z.number().optional(),
   }),
   z.object({

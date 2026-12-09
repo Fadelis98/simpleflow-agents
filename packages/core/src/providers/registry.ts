@@ -1,34 +1,23 @@
 import type { ProviderConfig, SimpleFlowConfig } from "../contracts/index.js";
-import { AnthropicApiDriver } from "./anthropic.js";
-import type { FetchLike } from "./base.js";
+import { AntigravityCliDriver } from "./antigravity.js";
 import { ClaudeCliDriver } from "./claude.js";
 import { CodexCliDriver } from "./codex.js";
-import { GeminiApiDriver } from "./gemini.js";
 import { MockCliDriver } from "./mock.js";
-import { OpenAiApiDriver } from "./openai.js";
 import { PiCliDriver } from "./pi.js";
 import type { ProviderDriver } from "./types.js";
 
-function instantiateFromConfig(id: string, cfg: ProviderConfig, fetchImpl?: FetchLike): ProviderDriver {
-  if (cfg.tier === "cli") {
-    switch (cfg.kind) {
-      case "mock":
-        return new MockCliDriver(id, cfg);
-      case "claude":
-        return new ClaudeCliDriver(id, cfg);
-      case "codex":
-        return new CodexCliDriver(id, cfg);
-      case "pi":
-        return new PiCliDriver(id, cfg);
-    }
-  }
+function instantiateFromConfig(id: string, cfg: ProviderConfig): ProviderDriver {
   switch (cfg.kind) {
-    case "openai":
-      return new OpenAiApiDriver(id, cfg, fetchImpl);
-    case "anthropic":
-      return new AnthropicApiDriver(id, cfg, fetchImpl);
-    case "gemini":
-      return new GeminiApiDriver(id, cfg, fetchImpl);
+    case "mock":
+      return new MockCliDriver(id, cfg);
+    case "claude":
+      return new ClaudeCliDriver(id, cfg);
+    case "codex":
+      return new CodexCliDriver(id, cfg);
+    case "pi":
+      return new PiCliDriver(id, cfg);
+    case "antigravity":
+      return new AntigravityCliDriver(id, cfg);
   }
 }
 
@@ -41,51 +30,20 @@ export function buildDefaultProviderConfigs(): Record<string, ProviderConfig> {
     claude: { tier: "cli", kind: "claude", extraArgs: [], writeArgs: [], timeoutMs: 0, idleTimeoutMs: 1_800_000, simulateForkDegrade: false },
     codex: { tier: "cli", kind: "codex", extraArgs: [], writeArgs: [], timeoutMs: 0, idleTimeoutMs: 1_800_000, simulateForkDegrade: true },
     pi: { tier: "cli", kind: "pi", extraArgs: [], writeArgs: [], timeoutMs: 0, idleTimeoutMs: 1_800_000, simulateForkDegrade: false },
-    openai: {
-      tier: "api",
-      kind: "openai",
-      baseUrl: process.env.OPENAI_BASE_URL?.trim() || "https://api.openai.com/v1",
-      apiKeyEnv: "OPENAI_API_KEY",
-      model: "gpt-4.1-mini",
-      timeoutMs: 60_000,
-    },
-    deepseek: {
-      tier: "api",
-      kind: "openai",
-      baseUrl: process.env.DEEPSEEK_BASE_URL?.trim() || "https://api.deepseek.com/v1",
-      apiKeyEnv: "DEEPSEEK_API_KEY",
-      model: "deepseek-chat",
-      timeoutMs: 60_000,
-    },
-    anthropic: {
-      tier: "api",
-      kind: "anthropic",
-      baseUrl: "https://api.anthropic.com",
-      apiKeyEnv: "ANTHROPIC_API_KEY",
-      model: "claude-sonnet-4-20250514",
-      timeoutMs: 60_000,
-    },
-    gemini: {
-      tier: "api",
-      kind: "gemini",
-      baseUrl: "https://generativelanguage.googleapis.com",
-      apiKeyEnv: "GEMINI_API_KEY",
-      model: "gemini-2.5-flash",
-      timeoutMs: 60_000,
-    },
+    antigravity: { tier: "cli", kind: "antigravity", extraArgs: [], writeArgs: [], timeoutMs: 0, idleTimeoutMs: 1_800_000, simulateForkDegrade: true },
   };
 }
 
 export class ProviderRegistry {
   private readonly drivers = new Map<string, ProviderDriver>();
 
-  constructor(config?: Partial<SimpleFlowConfig>, fetchImpl?: FetchLike) {
+  constructor(config?: Partial<SimpleFlowConfig>) {
     const merged: Record<string, ProviderConfig> = {
       ...buildDefaultProviderConfigs(),
       ...(config?.providers ?? {}),
     };
     for (const [id, cfg] of Object.entries(merged)) {
-      this.drivers.set(id, instantiateFromConfig(id, cfg, fetchImpl));
+      this.drivers.set(id, instantiateFromConfig(id, cfg));
     }
   }
 

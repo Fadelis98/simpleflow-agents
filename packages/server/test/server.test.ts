@@ -2,9 +2,22 @@ import assert from "node:assert/strict";
 import { appendFileSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import test from "node:test";
+import test, { after, before } from "node:test";
 import { RunStore, type Flow, type Lens, type RunEvent, type RunState } from "@simpleflow/core";
 import { createSimpleFlowServer } from "../src/app.js";
+
+let prevHome: string | undefined;
+let testHome: string;
+before(() => {
+  prevHome = process.env.SIMPLEFLOW_HOME;
+  testHome = mkdtempSync(join(tmpdir(), "sf-server-home-"));
+  process.env.SIMPLEFLOW_HOME = testHome;
+});
+after(() => {
+  if (prevHome === undefined) delete process.env.SIMPLEFLOW_HOME;
+  else process.env.SIMPLEFLOW_HOME = prevHome;
+  rmSync(testHome, { recursive: true, force: true });
+});
 
 async function waitForStatus(baseUrl: string, runId: string, expected: RunState["status"]): Promise<RunState> {
   for (let i = 0; i < 60; i += 1) {
@@ -64,7 +77,7 @@ test("server: serves health, flow CRUD/parse/export, SSE stream, inline script r
       ok: boolean;
       flows: Array<Flow & { rawScript?: string }>;
     };
-    assert.ok(flowsRes.flows.some((f) => f.id === "implement-review-gate" && Boolean(f.rawScript)));
+    assert.ok(flowsRes.flows.some((f) => f.id === "check-fix-review-gate" && Boolean(f.rawScript)));
 
     // Flow parse / CRUD / export endpoints
     const badParseRes = await fetch(`${info.url}/api/flows/parse`, {
@@ -162,12 +175,12 @@ test("server: serves health, flow CRUD/parse/export, SSE stream, inline script r
     });
     assert.equal(cfgRes.status, 200);
 
-    // Full implement-review-gate SSE + Gate + Fork
+    // Full check-fix-review-gate SSE + Gate + Fork
     const startRes = await fetch(`${info.url}/api/runs`, {
       method: "POST",
       headers: { "content-type": "application/json" },
       body: JSON.stringify({
-        flowRef: "implement-review-gate",
+        flowRef: "check-fix-review-gate",
         input: { task: "Build server test flow" },
         extraLenses: [],
         stepOverrides: {
@@ -206,7 +219,7 @@ test("server: serves health, flow CRUD/parse/export, SSE stream, inline script r
       method: "POST",
       headers: { "content-type": "application/json" },
       body: JSON.stringify({
-        action: "revise_resume",
+        action: "revise",
         selectedItemIds: ["F1"],
         saveNoteAsLens: {
           id: "empty-note-lens",
@@ -221,7 +234,7 @@ test("server: serves health, flow CRUD/parse/export, SSE stream, inline script r
       method: "POST",
       headers: { "content-type": "application/json" },
       body: JSON.stringify({
-        action: "revise_resume",
+        action: "revise",
         selectedItemIds: ["F1"],
         humanNote: "Keep stateless; fix validation.",
         saveNoteAsLens: {
@@ -272,8 +285,8 @@ test("server: serves health, flow CRUD/parse/export, SSE stream, inline script r
     };
     assert.ok(runDetail.events.some((e) => e.type === "lens.saved"));
     assert.ok(runDetail.events.some((e) => e.type === "edge.fired"));
-    assert.equal(runDetail.flow?.id, "implement-review-gate");
-    assert.match(runDetail.rawScript ?? "", /flow implement-review-gate/);
+    assert.equal(runDetail.flow?.id, "check-fix-review-gate");
+    assert.match(runDetail.rawScript ?? "", /flow check-fix-review-gate/);
 
     abortSse.abort();
   } finally {
@@ -390,6 +403,87 @@ test("server: refuses non-loopback host by default unless allowNonLoopback is tr
     const ipv6Loopback = createSimpleFlowServer({ cwd: dir, host: "::1", port: 0 });
     assert.ok(ipv6Loopback.server);
   } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("server: returns 422 on legacy probe snapshot (F1), 400 on allow_noop JSON flow (F6), and 500 vs 404 on corrupt vs missing state.json (F9)", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "sf-server-f169-"));
+  const srv = createSimpleFlowServer({ cwd: dir, port: 0 });
+  const info = await srv.start();
+  try {
+    // F6: POST /api/flows rejects JSON flow containing removed allow_noop attribute with 400
+    const badFlowRes = await fetch(`${info.url}/api/flows`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        flow: {
+          id: "strict-check",
+          name: "Strict Check",
+          nodes: [{ id: "a", kind: "agent", prompt: "Hi", allow_noop: true }],
+          edges: [],
+        },
+      }),
+    });
+    assert.equal(badFlowRes.status, 400);
+    const badFlowBody = (await badFlowRes.json()) as { ok: boolean; error: string };
+    assert.equal(badFlowBody.ok, false);
+    assert.match(badFlowBody.error, /allow_noop|Unrecognized/i);
+
+    const store = new RunStore(dir);
+    const now = new Date().toISOString();
+
+    // F1: GET /api/runs/:id returns 422 with LEGACY_PROBE_SNAPSHOT for pre-ADR-0009 snapshot
+    const legacyRunId = "run-srv-legacy-001";
+    store.createRunDir(legacyRunId);
+    store.writeFlowSnapshot(
+      legacyRunId,
+      'flow old-srv\nnode impl agent "Work"\nnode p probe readonly "Probe"\nimpl -> p\n'
+    );
+    store.writeState({
+      runId: legacyRunId,
+      flowId: "old-srv",
+      flowName: "old-srv",
+      cwd: dir,
+      status: "WAITING_HUMAN",
+      input: {},
+      extraLenses: [],
+      cursor: {
+        readyQueue: [],
+        edgeFireCounts: {},
+        nodeVisitCounts: { impl: 1 },
+        totalStepsExecuted: 1,
+        executionOrder: ["impl"],
+        pendingGateInjections: {},
+      },
+      steps: {
+        impl: { id: "impl", type: "agent", status: "COMPLETED", startedAt: now, completedAt: now },
+      },
+      createdAt: now,
+      updatedAt: now,
+    });
+    const legacyRes = await fetch(`${info.url}/api/runs/${legacyRunId}`);
+    assert.equal(legacyRes.status, 422);
+    const legacyBody = (await legacyRes.json()) as { ok: boolean; code?: string; error: string };
+    assert.equal(legacyBody.ok, false);
+    assert.equal(legacyBody.code, "LEGACY_PROBE_SNAPSHOT");
+    assert.match(legacyBody.error, /ADR 0009/);
+
+    // F9: Corrupt state.json returns 500 with RUN_STATE_CORRUPT, while missing run returns 404
+    const corruptRunId = "run-srv-corrupt-002";
+    const corruptDir = store.createRunDir(corruptRunId);
+    writeFileSync(join(corruptDir, "state.json"), "{ broken json", "utf8");
+    const corruptRes = await fetch(`${info.url}/api/runs/${corruptRunId}`);
+    assert.equal(corruptRes.status, 500);
+    const corruptBody = (await corruptRes.json()) as { ok: boolean; code?: string; error: string };
+    assert.equal(corruptBody.ok, false);
+    assert.equal(corruptBody.code, "RUN_STATE_CORRUPT");
+    assert.match(corruptBody.error, /Corrupted run state/);
+
+    const missingRes = await fetch(`${info.url}/api/runs/run-does-not-exist-999`);
+    assert.equal(missingRes.status, 404);
+  } finally {
+    await srv.stop();
     rmSync(dir, { recursive: true, force: true });
   }
 });

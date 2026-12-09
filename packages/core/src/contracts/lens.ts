@@ -15,6 +15,7 @@ export const LensSchema = z.object({
   prompt: z.string().min(1),
   i18n: z.record(z.string(), LensLocaleEntrySchema).optional(),
   source: LensSourceSchema.optional(),
+  pack: z.string().optional(),
   filePath: z.string().optional(),
 });
 

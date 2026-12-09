@@ -1,0 +1,34 @@
+# Tier 1 — Headless Cross-Vendor PR Review (Gate-Free, Exits 0)
+# 3-vendor best-practice exemplar (antigravity + codex + claude) with intentional high-risk axis overlap.
+# Adapt providers to your local setup: replace `provider=antigravity` with `claude` if `agy` is unavailable.
+
+flow pr-cross-vendor-review "Cross-Vendor PR Review (Antigravity + Codex + Claude)"
+desc "Tier 1 headless review: 3-vendor read-only clean-room lenses (antigravity + codex + claude) with high-risk axis overlap -> zero-tool synthesis."
+
+node rev_arch agent name="Architecture & Boundary Review (Antigravity)" provider=antigravity readonly lenses=[abstraction-level-check, long-term-health, mechanism-over-prompt, contract-drift-and-boundary-check] """
+Perform a read-only architectural, structural-simplicity, and mechanism review of the target PR/diff.
+Focus on module boundaries, abstraction layers, mechanism-over-prompt gaps, long-term health tradeoffs, and external contract boundaries.
+Target focus: {{input.task}}
+"""
+
+node rev_contract agent name="Contract & Spec Falsification (Codex)" provider=codex readonly lenses=[contract-drift-and-boundary-check, spec-completeness-audit, root-cause-and-fail-fast, observable-verification-and-negative-control] """
+Perform a read-only contract and spec falsification audit anchored strictly to `git diff` and the directly affected interfaces, schemas, and call sites.
+Do NOT roam unrelated parts of the repository. Focus on protocol/schema drift, Mock-vs-Real parity, missed failure/recovery transitions, and root-cause fail-fast gaps.
+Target focus: {{input.task}}
+"""
+
+node rev_reliability agent name="Reliability, Evidence & Closure Review (Claude)" provider=claude readonly lenses=[root-cause-and-fail-fast, evidence-and-provenance-honesty, test-value-curation, merge-closure-audit] """
+Perform a read-only reliability, evidence-honesty, test-value, and merge-closure review of the target PR/diff.
+Verify claim-vs-reality parity, root-cause error handling, high-signal contract tests, and clean doc/spec/script closure.
+Target focus: {{input.task}}
+"""
+
+node synth synthesize name="Synthesize Findings" provider=claude from=[rev_arch, rev_contract, rev_reliability] access=none lenses=[tradeoff-over-patching, signal-and-impact-calibration, trust-boundary-and-restraint] """
+Merge the three independent cross-vendor read-only reviews into deduplicated SynthesizeResult buckets:
+`actionable`, `tradeoffs` (always fill `conflictSummary` when reviewers disagree), `scopeRisks`, and `noopNotes`.
+- NEVER place `nit` items in `actionable`; downgrade nits and theoretical concerns to `noopNotes` or drop them.
+- Preserve 3-vendor consensus signals and explicit reviewer attribution, and state `evidence_basis` (direct code/command verification vs static inference vs unverified visibility limit) on every `actionable` and `tradeoff` item.
+- Expand every item into self-contained scenario contrast (no bare IDs, bare filenames, or bare PR/note numbers) so a reader can triage in 30 seconds.
+"""
+
+[rev_arch, rev_contract, rev_reliability] -> synth

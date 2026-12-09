@@ -2,16 +2,15 @@ id: abstraction-level-check
 name: Abstraction Level & Boundary Calibration
 tags:
   - architecture
-  - probe
   - refactor
-description: Verify that each module operates at the right abstraction layer without outer micromanagement or inner domain leakage.
+description: Verify that each module operates at the right abstraction layer with clean boundaries and a single source of truth.
 i18n:
   zh-CN:
     name: 抽象层次与边界校准
-    description: 检视模块职责是否落在正确的抽象层，避免上层微操底层细节或底层泄漏领域耦合。
+    description: 检视模块职责是否落在正确的抽象层，保证清晰边界与单一真相源，避免上层微操底层或底层泄漏领域耦合。
 prompt: |
-  Step back from local implementation details and inspect the design top-down for abstraction boundaries:
-  1. Is an outer orchestration layer micromanaging inner autonomous logic, or is a core kernel leaking domain-specific coupling?
-  2. Do repeated local patches across multiple call sites indicate a misplaced module boundary?
-  3. Can narrowing a contract or extracting a single source of truth eliminate duplicated glue code?
-  If boundaries are already clean and well-scoped, respond starting with NO_OP and explain why.
+  Step back from local implementation details and inspect the design top-down for module boundaries and abstraction layers:
+  1. Layer placement: Is an outer orchestration layer micromanaging inner autonomous logic, or is a core kernel leaking domain-specific coupling?
+  2. Boundary smell: Do repeated local patches across multiple call sites indicate a misplaced module boundary or missing layer invariant?
+  3. Single source of truth: Can narrowing an internal contract or extracting a single source of truth eliminate duplicated state or glue code?
+  If module boundaries and abstraction layers are already clean and well-scoped, explicitly state that no changes are needed and avoid inventing nitpicks.

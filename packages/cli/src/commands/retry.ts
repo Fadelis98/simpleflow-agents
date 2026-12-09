@@ -1,6 +1,6 @@
-import { resolve } from "node:path";
-import { RunStore, SimpleFlowRunner, type CliEnvelope, type RetryMode, type RunState } from "@simpleflow/core";
+import { SimpleFlowRunner, type CliEnvelope, type RetryMode, type RunState } from "@simpleflow/core";
 import { getBoolFlag, getStringFlag, type ParsedArgs } from "../args.js";
+import { resolveRunStoreForCommand } from "./run-resolve.js";
 import { createStderrProgressReporter, resolveProgressMode } from "../progress.js";
 import { buildRunEnvelope, mapRunExitCode } from "./run.js";
 
@@ -23,7 +23,7 @@ export async function handleRetry(
     );
   }
 
-  const cwd = resolve(getStringFlag(parsed.flags, "cwd") ?? process.cwd());
+  const { cwd: resolvedCwd, store } = resolveRunStoreForCommand(parsed, runId);
   const modeRaw = getStringFlag(parsed.flags, "mode") ?? "resume";
   if (modeRaw !== "resume" && modeRaw !== "fresh") {
     throw new Error(`Invalid '--mode' value '${modeRaw}'. Expected 'resume' or 'fresh'.`);
@@ -42,7 +42,7 @@ export async function handleRetry(
   const dryRun = getBoolFlag(parsed.flags, "dry-run");
   const progressMode = resolveProgressMode(parsed.flags);
 
-  const runner = new SimpleFlowRunner(cwd);
+  const runner = new SimpleFlowRunner(resolvedCwd, { runsDir: store.runsDir });
   if (dryRun) {
     const plan = runner.planRetry(runId, { mode, stepIds });
     return {
@@ -67,7 +67,6 @@ export async function handleRetry(
     };
   }
 
-  const store = new RunStore(cwd);
   const progress = createStderrProgressReporter({
     mode: progressMode,
     runDirResolver: (id) => store.runDir(id),

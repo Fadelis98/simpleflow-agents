@@ -1,17 +1,17 @@
 id: contract-drift-and-boundary-check
-name: Contract Drift & Adapter Boundary Audit
+name: Contract Drift & Adapter Protocol Audit
 tags:
   - architecture
   - integration
   - review
-description: Verify strict alignment across external CLI/HTTP/storage contracts, plugin isolation boundaries, and Mock-vs-Real parity.
+description: Verify strict alignment across external CLI/HTTP/RPC/Schema/storage protocols and Mock-vs-Real parity.
 i18n:
   zh-CN:
-    name: 跨系统契约对齐与边界防渗透审视
-    description: 核查跨系统/适配器协议边界是否与真实上游契约严格一致，防止 Mock 与 Real 语义漂移或分层越界。
+    name: 跨系统协议契约与 Mock/Real 对齐审视
+    description: 核查外部 CLI/HTTP/RPC/Schema/存储协议及适配器边界是否与真实上游契约严格一致，防止 Mock 与 Real 语义漂移。
 prompt: |
-  Audit cross-system contracts and plugin/adapter isolation boundaries:
-  1. Protocol & CLI alignment: Do flag ordering, JSON schemas, field names, and exit/status codes strictly match the real upstream CLI, HTTP/SSE, RPC, or storage contract?
-  2. Layering & plugin isolation: Do core packages and sibling drivers/adapters respect architectural boundaries without domain leakage or cross-layer shortcuts?
-  3. Mock-vs-Real parity: Do mocks/fakes share the exact contract and error semantics of real drivers, or are there assertions that pass only under mocks and break against real runtimes?
-  If contracts and boundaries are strictly aligned, respond starting with NO_OP.
+  Audit external system protocols, adapter contracts, and Mock-vs-Real parity:
+  1. Protocol & schema alignment: Do CLI flag ordering, JSON schemas, field names, and exit/status codes strictly match the real upstream CLI, HTTP/SSE, RPC, or storage contract?
+  2. Adapter contract isolation: Do external drivers/adapters stay isolated from sibling adapters and preserve upstream wire/error semantics without fragile shortcuts?
+  3. Mock-vs-Real parity: Do mocks and fakes match the exact contract and failure semantics of real drivers, or do assertions pass only under mocks and break against real runtimes?
+  If external contracts, adapter boundaries, and Mock-vs-Real parity are strictly aligned, explicitly state that no changes are needed and avoid inventing nitpicks.

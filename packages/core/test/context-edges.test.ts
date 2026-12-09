@@ -2,10 +2,23 @@ import assert from "node:assert/strict";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import test from "node:test";
+import test, { after, before } from "node:test";
 import { formatFlowScript, parseFlowScript, validateFlowGraph } from "../src/dsl/index.js";
 import { computeEntryNodes, SimpleFlowRunner } from "../src/engine/index.js";
 import { ProviderRegistry, type DriverInvokeRequest, type ProviderDriver } from "../src/providers/index.js";
+
+let prevHome: string | undefined;
+let testHome: string;
+before(() => {
+  prevHome = process.env.SIMPLEFLOW_HOME;
+  testHome = mkdtempSync(join(tmpdir(), "sf-test-home-"));
+  process.env.SIMPLEFLOW_HOME = testHome;
+});
+after(() => {
+  if (prevHome === undefined) delete process.env.SIMPLEFLOW_HOME;
+  else process.env.SIMPLEFLOW_HOME = prevHome;
+  rmSync(testHome, { recursive: true, force: true });
+});
 
 test("context-edges: parses, round-trips, validates constraints, and emits AST disconnect warnings", () => {
   const script = `flow ctx-plan "Plan -> Gate -> Build"

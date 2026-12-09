@@ -8,15 +8,23 @@ export function handleFormat(
 ): { exitCode: number; envelope: CliEnvelope; humanText: string } {
   const target = parsed.positionals[0] ?? getStringFlag(parsed.flags, "flow");
   if (!target) {
-    throw new Error("Missing <path.sf> argument. Usage: simpleflow format <path.sf> [--write]");
+    throw new Error(
+      "Missing <path.sf> argument. Usage: simpleflow format <path.sf> [--group | --ungroup] [--write]"
+    );
   }
   const cwd = resolve(getStringFlag(parsed.flags, "cwd") ?? process.cwd());
   const filePath = resolve(cwd, target);
   const write = getBoolFlag(parsed.flags, "write");
+  const groupFlag = getBoolFlag(parsed.flags, "group");
+  const ungroupFlag = getBoolFlag(parsed.flags, "ungroup");
+  if (groupFlag && ungroupFlag) {
+    throw new Error("Cannot combine --group and --ungroup in the same format command.");
+  }
+  const groupMode = groupFlag ? "group" : ungroupFlag ? "ungroup" : "preserve";
 
   const raw = readFileSync(filePath, "utf8");
   const parsedFlow = parseFlowScript(raw);
-  const formatted = formatFlowScript(parsedFlow);
+  const formatted = formatFlowScript(parsedFlow, { groupMode });
 
   if (write) {
     writeFileSync(filePath, formatted, "utf8");
@@ -29,6 +37,7 @@ export function handleFormat(
       data: {
         flowId: parsedFlow.id,
         filePath,
+        groupMode,
         written: write,
         script: formatted,
       },

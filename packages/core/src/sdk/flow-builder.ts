@@ -31,23 +31,6 @@ export interface AgentNodeOptions {
   pos?: FlowNodePosition;
 }
 
-export interface ProbeNodeOptions {
-  name?: string;
-  provider?: string;
-  model?: string;
-  prompt: string;
-  mode?: SessionMode;
-  from?: string | string[];
-  access?: NodeAccess;
-  readonly?: boolean;
-  allowNoop?: boolean;
-  lenses?: string[];
-  inject?: string;
-  outputSchema?: OutputSchemaRef;
-  timeoutMs?: number;
-  pos?: FlowNodePosition;
-}
-
 export interface SynthesizeNodeOptions {
   name?: string;
   provider?: string;
@@ -68,6 +51,15 @@ export interface GateNodeOptions {
   prompt?: string;
   reviewFrom?: string;
   allowedActions?: GateAction[];
+  pos?: FlowNodePosition;
+}
+
+export interface CheckNodeOptions {
+  name?: string;
+  cmd: string[];
+  sha256?: string;
+  outputSchema?: OutputSchemaRef;
+  timeoutMs?: number;
   pos?: FlowNodePosition;
 }
 
@@ -164,30 +156,6 @@ export class FlowBuilder {
     return this;
   }
 
-  probe(id: string, opts: ProbeNodeOptions): this {
-    this.nodeList.push(
-      applyNodeKindDefaults({
-        id,
-        kind: "probe",
-        name: opts.name,
-        provider: opts.provider,
-        model: opts.model,
-        prompt: opts.prompt,
-        session_mode: opts.mode ?? "resume",
-        session_from: opts.from,
-        access: opts.access,
-        readonly: opts.readonly,
-        allow_noop: opts.allowNoop ?? true,
-        lenses: opts.lenses ?? [],
-        inject: opts.inject,
-        output_schema: opts.outputSchema,
-        timeout_ms: opts.timeoutMs,
-        pos: opts.pos,
-      })
-    );
-    return this;
-  }
-
   synthesize(id: string, opts: SynthesizeNodeOptions = {}): this {
     this.nodeList.push(
       applyNodeKindDefaults({
@@ -219,6 +187,23 @@ export class FlowBuilder {
         prompt: opts.prompt,
         review_from: opts.reviewFrom,
         allowed_actions: opts.allowedActions,
+        lenses: [],
+        pos: opts.pos,
+      })
+    );
+    return this;
+  }
+
+  check(id: string, opts: CheckNodeOptions): this {
+    this.nodeList.push(
+      applyNodeKindDefaults({
+        id,
+        kind: "check",
+        name: opts.name,
+        cmd: opts.cmd,
+        sha256: opts.sha256,
+        output_schema: opts.outputSchema,
+        timeout_ms: opts.timeoutMs,
         lenses: [],
         pos: opts.pos,
       })
@@ -280,6 +265,7 @@ export class FlowBuilder {
       concurrency: this.flowConcurrency,
       lenses: this.flowLenses,
       inlineLenses: this.inlineLensList,
+      groups: [],
       nodes: this.nodeList,
       edges: this.edgeList,
       source: "inline",

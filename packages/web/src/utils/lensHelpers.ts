@@ -72,7 +72,7 @@ export function replaceLensOnNodeInFlow(
   return {
     ...flow,
     nodes: flow.nodes.map((node) => {
-      if (node.id !== nodeId || node.kind === "gate") return node;
+      if (node.id !== nodeId || node.kind === "gate" || node.kind === "check") return node;
       const cur = node.lenses ?? [];
       const replaced = cur.map((id) => (id === oldLensId ? newLensId : id));
       return {

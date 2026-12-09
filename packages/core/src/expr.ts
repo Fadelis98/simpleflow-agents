@@ -424,3 +424,51 @@ export function evaluateExpression(source: string, ctx: ExprContext): unknown {
 export function evaluateCondition(source: string, ctx: ExprContext): boolean {
   return Boolean(evaluateExpression(source, ctx));
 }
+
+function collectMemberRefs(node: ExprNode, rootIdent: string, refs: Set<string>): void {
+  switch (node.kind) {
+    case "literal":
+    case "ident":
+      return;
+    case "array":
+      for (const item of node.items) collectMemberRefs(item, rootIdent, refs);
+      return;
+    case "member":
+      if (node.object.kind === "ident" && node.object.name === rootIdent) {
+        refs.add(node.prop);
+      } else {
+        collectMemberRefs(node.object, rootIdent, refs);
+      }
+      return;
+    case "index":
+      if (
+        node.object.kind === "ident" &&
+        node.object.name === rootIdent &&
+        node.index.kind === "literal" &&
+        typeof node.index.value === "string"
+      ) {
+        refs.add(node.index.value);
+      } else {
+        collectMemberRefs(node.object, rootIdent, refs);
+        collectMemberRefs(node.index, rootIdent, refs);
+      }
+      return;
+    case "call":
+      for (const arg of node.args) collectMemberRefs(arg, rootIdent, refs);
+      return;
+    case "unary":
+      collectMemberRefs(node.arg, rootIdent, refs);
+      return;
+    case "binary":
+      collectMemberRefs(node.left, rootIdent, refs);
+      collectMemberRefs(node.right, rootIdent, refs);
+      return;
+  }
+}
+
+export function extractExpressionMemberRefs(source: string, rootIdent: string): string[] {
+  const ast = parseExpression(source);
+  const refs = new Set<string>();
+  collectMemberRefs(ast, rootIdent, refs);
+  return [...refs];
+}

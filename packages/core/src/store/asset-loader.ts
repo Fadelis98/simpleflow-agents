@@ -1,5 +1,5 @@
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { join, resolve } from "node:path";
+import { basename, dirname, join, resolve } from "node:path";
 import YAML from "yaml";
 import {
   FlowSchema,
@@ -9,6 +9,7 @@ import {
   type Flow,
   type InlineLens,
   type Lens,
+  type RunState,
   type SimpleFlowConfig,
 } from "../contracts/index.js";
 import {
@@ -49,15 +50,73 @@ function readFilesByExts(dir: string, exts: string[]): string[] {
     .map((f) => join(dir, f));
 }
 
+export interface PackMetadata {
+  pack: string;
+  resourcesDir: string;
+}
+
+export function derivePackMetadataFromFlowPath(flowFilePath: string | undefined): PackMetadata | undefined {
+  if (!flowFilePath?.trim()) return undefined;
+  const resolved = resolve(flowFilePath);
+  const flowsDir = dirname(resolved);
+  if (basename(flowsDir) !== "flows") return undefined;
+  const packDir = dirname(flowsDir);
+  const pack = basename(packDir);
+  const packsDir = dirname(packDir);
+  if (!pack || pack === "." || pack === ".." || basename(packsDir) !== "packs") {
+    return undefined;
+  }
+  return {
+    pack,
+    resourcesDir: join(packDir, "resources"),
+  };
+}
+
+export function applyRunFlowMetadata(
+  flow: Flow,
+  state: Pick<RunState, "flowFilePath" | "flowPack" | "flowResourcesDir">
+): Flow {
+  const derived =
+    !state.flowPack || !state.flowResourcesDir
+      ? derivePackMetadataFromFlowPath(state.flowFilePath)
+      : undefined;
+  const pack = state.flowPack ?? flow.pack ?? derived?.pack;
+  const resourcesDir =
+    state.flowResourcesDir ??
+    flow.resourcesDir ??
+    (derived && (!state.flowPack || derived.pack === state.flowPack)
+      ? derived.resourcesDir
+      : undefined);
+  return {
+    ...flow,
+    ...(state.flowFilePath !== undefined ? { filePath: state.flowFilePath } : {}),
+    ...(pack !== undefined ? { pack } : {}),
+    ...(resourcesDir !== undefined ? { resourcesDir } : {}),
+  };
+}
+
 function parseFlowFile(file: string, source: "preset" | "global" | "project" | "file"): Flow {
   const rawText = readFileSync(file, "utf8");
+  const packMeta = derivePackMetadataFromFlowPath(file);
   if (file.endsWith(".sf")) {
     const flow = parseFlowScript(rawText);
-    return { ...flow, source, filePath: file, rawScript: rawText };
+    return {
+      ...flow,
+      source,
+      filePath: file,
+      rawScript: rawText,
+      ...(packMeta ? { pack: packMeta.pack, resourcesDir: packMeta.resourcesDir } : {}),
+    };
   }
   const rawObj = YAML.parse(rawText) as unknown;
   const flow = FlowSchema.parse(rawObj);
-  return { ...flow, source, filePath: file, rawScript: formatFlowScript(flow) };
+  return {
+    ...flow,
+    source,
+    filePath: file,
+    rawScript: formatFlowScript(flow),
+    ...(packMeta ? { pack: packMeta.pack, resourcesDir: packMeta.resourcesDir } : {}),
+  };
 }
 
 function resolveScopeBaseDir(cwd: string, opts?: AssetScopeWriteOptions): { dir: string; source: "global" | "project" } {
@@ -66,6 +125,17 @@ function resolveScopeBaseDir(cwd: string, opts?: AssetScopeWriteOptions): { dir:
     return { dir: resolveSimpleFlowHome(opts?.homeDir), source: "global" };
   }
   return { dir: join(resolve(cwd), ".simpleflow"), source: "project" };
+}
+
+function listPackSubdirs(baseDir: string, subdir: "lenses" | "flows"): Array<{ pack: string; dir: string }> {
+  const packsRoot = join(baseDir, "packs");
+  if (!existsSync(packsRoot)) return [];
+  const entries = readdirSync(packsRoot, { withFileTypes: true })
+    .filter((d) => d.isDirectory())
+    .sort((a, b) => a.name.localeCompare(b.name));
+  return entries
+    .map((d) => ({ pack: d.name, dir: join(packsRoot, d.name, subdir) }))
+    .filter((item) => existsSync(item.dir));
 }
 
 export function loadLenses(opts: AssetLoadOptions): Lens[] {
@@ -88,12 +158,26 @@ export function loadLenses(opts: AssetLoadOptions): Lens[] {
       const lens = LensSchema.parse(raw);
       byId.set(lens.id, { ...lens, source: "global", filePath: file });
     }
+    for (const { pack, dir } of listPackSubdirs(homeDir, "lenses")) {
+      for (const file of readFilesByExts(dir, [".yaml", ".yml"])) {
+        const raw = YAML.parse(readFileSync(file, "utf8")) as unknown;
+        const lens = LensSchema.parse(raw);
+        byId.set(lens.id, { ...lens, source: "global", pack, filePath: file });
+      }
+    }
   }
 
   for (const file of readFilesByExts(projectLensesDir, [".yaml", ".yml"])) {
     const raw = YAML.parse(readFileSync(file, "utf8")) as unknown;
     const lens = LensSchema.parse(raw);
     byId.set(lens.id, { ...lens, source: "project", filePath: file });
+  }
+  for (const { pack, dir } of listPackSubdirs(join(resolve(opts.cwd), ".simpleflow"), "lenses")) {
+    for (const file of readFilesByExts(dir, [".yaml", ".yml"])) {
+      const raw = YAML.parse(readFileSync(file, "utf8")) as unknown;
+      const lens = LensSchema.parse(raw);
+      byId.set(lens.id, { ...lens, source: "project", pack, filePath: file });
+    }
   }
 
   return [...byId.values()];
@@ -155,11 +239,23 @@ export function loadFlows(opts: AssetLoadOptions): Flow[] {
       const flow = parseFlowFile(file, "global");
       byId.set(flow.id, flow);
     }
+    for (const { dir } of listPackSubdirs(homeDir, "flows")) {
+      for (const file of readFilesByExts(dir, exts)) {
+        const flow = parseFlowFile(file, "global");
+        byId.set(flow.id, flow);
+      }
+    }
   }
 
   for (const file of readFilesByExts(projectFlowsDir, exts)) {
     const flow = parseFlowFile(file, "project");
     byId.set(flow.id, flow);
+  }
+  for (const { dir } of listPackSubdirs(join(resolve(opts.cwd), ".simpleflow"), "flows")) {
+    for (const file of readFilesByExts(dir, exts)) {
+      const flow = parseFlowFile(file, "project");
+      byId.set(flow.id, flow);
+    }
   }
 
   return [...byId.values()];

@@ -1,0 +1,33 @@
+# Tier 1 — Headless Multi-Lens Diff Review (Gate-Free, Default Providers, Exits 0)
+# Single-CLI & mock-ready baseline: runs 3 independent clean-room read-only lenses aligned with the
+# refined lens taxonomy -> zero-tool synthesis, with NO human gate so it completes with exit 0.
+# Uses default coding/decision providers so single-CLI and `--provider mock` work out of the box.
+
+flow headless-diff-review "Headless Read-Only Multi-Lens Diff Review"
+desc "Tier 1 headless baseline: 3 independent read-only review lenses (default providers) -> zero-tool synthesis (no gate, exits 0)."
+
+node rev_arch agent name="Architecture & Boundary Review" readonly lenses=[abstraction-level-check, long-term-health, mechanism-over-prompt, contract-drift-and-boundary-check] """
+Perform a read-only architectural, structural-simplicity, and mechanism review of the current repository changes.
+Focus on module boundaries, abstraction layers, mechanism-over-prompt gaps, long-term health tradeoffs, and external contract boundaries.
+Target focus: {{input.task}}
+"""
+
+node rev_contract agent name="Contract & Spec Falsification" readonly lenses=[contract-drift-and-boundary-check, spec-completeness-audit, root-cause-and-fail-fast, observable-verification-and-negative-control] """
+Perform a read-only contract and spec falsification audit anchored to `git diff` and directly affected interfaces/call sites.
+Focus on protocol/schema drift, Mock-vs-Real parity, missed failure/recovery transitions, and root-cause fail-fast gaps.
+Target focus: {{input.task}}
+"""
+
+node rev_reliability agent name="Reliability, Evidence & Closure Review" readonly lenses=[root-cause-and-fail-fast, evidence-and-provenance-honesty, test-value-curation, merge-closure-audit] """
+Perform a read-only reliability, evidence-honesty, test-value, and merge-closure review of the current repository changes.
+Verify claim-vs-reality parity, root-cause error handling, high-signal contract tests, and clean doc/spec/script closure.
+Target focus: {{input.task}}
+"""
+
+node synth synthesize name="Synthesize Findings" from=[rev_arch, rev_contract, rev_reliability] access=none lenses=[tradeoff-over-patching, signal-and-impact-calibration, trust-boundary-and-restraint] """
+Merge the three independent read-only reviews into deduplicated SynthesizeResult buckets:
+`actionable` (zero `nit`), `tradeoffs` (include `conflictSummary` when reviewers disagree), `scopeRisks`, and `noopNotes`.
+Include concrete trigger conditions, `evidence_basis`, and self-contained scenario contrast so callers can triage programmatically or in 30 seconds.
+"""
+
+[rev_arch, rev_contract, rev_reliability] -> synth

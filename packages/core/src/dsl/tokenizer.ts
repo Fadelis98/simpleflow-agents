@@ -6,6 +6,8 @@ export type DslTokenKind =
   | "context_arrow"
   | "lbracket"
   | "rbracket"
+  | "lbrace"
+  | "rbrace"
   | "eq"
   | "comma"
   | "newline"
@@ -88,6 +90,18 @@ export function tokenizeFlowScript(source: string): DslToken[] {
 
     if (ch === "]") {
       tokens.push({ kind: "rbracket", value: "]", line, col });
+      advance();
+      continue;
+    }
+
+    if (ch === "{") {
+      tokens.push({ kind: "lbrace", value: "{", line, col });
+      advance();
+      continue;
+    }
+
+    if (ch === "}") {
+      tokens.push({ kind: "rbrace", value: "}", line, col });
       advance();
       continue;
     }

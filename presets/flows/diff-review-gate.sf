@@ -1,37 +1,37 @@
-# Primitive A — Audit Existing Artifact (Read-Only Starter)
-# Safe zero-write entry point: runs 3 independent clean-room lenses on an existing diff/PR/change.
+# Tier 3 — Primitive A: Read-Only Multi-Lens Diff Review -> Human Gate
+# Safe zero-write entry point for standalone CLI / `simpleflow ui` or bot-brokered decision checkpoints.
 # Uses default coding/decision providers so single-CLI and `--provider mock` work out of the box.
-# Tip: for cross-vendor review, assign `provider=codex` on one or more review branches.
+# Tip: assign `provider=antigravity` / `provider=codex` / `provider=claude` on branches for cross-vendor review.
 
 flow diff-review-gate "Read-Only Multi-Lens Diff Review -> Gate"
-desc "Primitive A (Audit Existing Artifact): 3 independent read-only review lenses -> deduplicated synthesis -> Human Gate with multi-round gateHistory."
+desc "Tier 3 Primitive A: 3 independent read-only review lenses (default providers) -> zero-tool synthesis -> Human Gate with multi-round gateHistory."
 
-node rev_arch agent name="Architecture & Boundary Review" readonly lenses=[abstraction-level-check, contract-drift-and-boundary-check, tradeoff-over-patching] """
-Perform a read-only architectural review of the current repository changes.
-Focus on abstraction boundaries, contract drift, real defects, and explicit tradeoffs rather than defensive patching.
+node rev_arch agent name="Architecture & Boundary Review" readonly lenses=[abstraction-level-check, long-term-health, mechanism-over-prompt, contract-drift-and-boundary-check] """
+Perform a read-only architectural, structural-simplicity, and mechanism review of the current repository changes.
+Focus on module boundaries, abstraction layers, mechanism-over-prompt gaps, long-term health tradeoffs, and external contract boundaries.
 Target focus: {{input.task}}
 """
 
-node rev_health agent name="Health, Tests & Fail-Fast Review" readonly lenses=[long-term-health, test-value-curation, root-cause-and-fail-fast] """
-Perform a read-only engineering health and test-value review of the current repository changes.
-Focus on maintainability, high-value regression tests vs overfitting, and root-cause / fail-fast error handling.
+node rev_contract agent name="Contract & Spec Falsification" readonly lenses=[contract-drift-and-boundary-check, spec-completeness-audit, root-cause-and-fail-fast, observable-verification-and-negative-control] """
+Perform a read-only contract and spec falsification audit anchored to `git diff` and directly affected interfaces/call sites.
+Focus on protocol/schema drift, Mock-vs-Real parity, missed failure/recovery transitions, and root-cause fail-fast gaps.
 Target focus: {{input.task}}
 """
 
-node rev_spec agent name="Spec & Closure Audit" readonly lenses=[spec-completeness-audit, merge-closure-audit, signal-and-impact-calibration] """
-Perform a read-only completeness and closure audit of the current repository changes.
-Focus on missing edge cases, undocumented assumptions, doc/code drift, and calibrated severity.
+node rev_reliability agent name="Reliability, Evidence & Closure Review" readonly lenses=[root-cause-and-fail-fast, evidence-and-provenance-honesty, test-value-curation, merge-closure-audit] """
+Perform a read-only reliability, evidence-honesty, test-value, and merge-closure review of the current repository changes.
+Verify claim-vs-reality parity, root-cause error handling, high-signal contract tests, and clean doc/spec/script closure.
 Target focus: {{input.task}}
 """
 
-node synth synthesize name="Synthesize Findings" from=[rev_arch, rev_health, rev_spec] lenses=[tradeoff-over-patching, signal-and-impact-calibration] """
+node synth synthesize name="Synthesize Findings" from=[rev_arch, rev_contract, rev_reliability] access=none lenses=[tradeoff-over-patching, signal-and-impact-calibration, trust-boundary-and-restraint] """
 Merge the three independent read-only reviews into deduplicated SynthesizeResult buckets:
-actionable, tradeoffs (include conflictSummary when reviewers disagree), scopeRisks, and noopNotes.
-Cite concrete file paths and trigger conditions so a human can triage in 30 seconds.
+`actionable` (zero `nit`), `tradeoffs` (include `conflictSummary` when reviewers disagree), `scopeRisks`, and `noopNotes`.
+Include `evidence_basis` and self-contained scenario explanations so a human can triage in 30 seconds.
 """
 
 node human_gate gate name="Human Review Gate" review=synth actions=[approve, re_review, abort] "Inspect the synthesized findings, select items to track, add guidance, and choose approve, re_review, or abort."
 
-[rev_arch, rev_health, rev_spec] -> synth -> human_gate
-human_gate -> [rev_arch, rev_health, rev_spec] when="steps.human_gate.action == 're_review'" max=2 label="Re-review"
-human_gate ~> [rev_arch, rev_health, rev_spec, synth] label="Prior Gate Decisions"
+[rev_arch, rev_contract, rev_reliability] -> synth -> human_gate
+human_gate -> [rev_arch, rev_contract, rev_reliability] when="steps.human_gate.action == 're_review'" max=2 label="Re-review"
+human_gate ~> [rev_arch, rev_contract, rev_reliability, synth] label="Prior Gate Decisions"

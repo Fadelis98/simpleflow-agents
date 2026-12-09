@@ -130,21 +130,12 @@ export class MockCliDriver implements ProviderDriver {
 
     let text = scripted?.text;
     let data = scripted?.data;
-    let noop = scripted?.noop;
 
     if (text === undefined) {
       if (req.stepType === "synthesize" || req.outputSchema === "SynthesizeResult") {
         const synth = (data as SynthesizeResult | undefined) ?? buildDefaultSynthesizeResult(req);
         data = synth;
         text = JSON.stringify(synth, null, 2);
-      } else if (req.stepType === "probe") {
-        if (req.allowNoop !== false && !req.prompt.includes("[FORCE_FINDING]")) {
-          noop = true;
-          text = `NO_OP: Reviewed step ${req.stepId} (${req.sessionMode}); current design is sound without extra patches.`;
-        } else {
-          noop = false;
-          text = `PROBE_FINDING: Consider simplifying handoff interface in ${req.stepId}.`;
-        }
       } else if (req.outputSchema === "JsonObject") {
         const obj = (data as Record<string, unknown> | undefined) ?? {
           summary: `Mock JSON output for ${req.stepId}`,
@@ -155,10 +146,6 @@ export class MockCliDriver implements ProviderDriver {
       } else {
         text = `[mock:${req.providerId}] Completed ${req.stepId}${req.branchId ? `/${req.branchId}` : ""} (mode=${req.sessionMode}${degradedFromFork ? ", degraded-from-fork" : ""}, iter=${iter}).`;
       }
-    }
-
-    if (noop === undefined && req.stepType === "probe") {
-      noop = text.trimStart().startsWith("NO_OP");
     }
 
     if (data === undefined && req.outputSchema) {
@@ -173,7 +160,6 @@ export class MockCliDriver implements ProviderDriver {
       data,
       sessionId,
       degradedFromFork: degradedFromFork || undefined,
-      noop,
       durationMs: Math.max(1, Date.now() - start),
       rawEvents: [{ type: "mock.completed", sessionId, degradedFromFork }],
     };

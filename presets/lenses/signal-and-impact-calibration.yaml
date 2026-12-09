@@ -4,13 +4,13 @@ tags:
   - synthesis
   - triage
   - review
-description: Filter out hypothetical non-blockers and require every triageable finding to state trigger conditions, severity layer, fix scale, and plain-language scenario impact.
+description: Keep actionable strictly nit-free, require evidence_basis and four essentials on every finding, and write self-contained scenario explanations for 30-second human decisions.
 i18n:
   zh-CN:
-    name: 缺陷成立性、影响面与可裁决表达校准
-    description: 过滤脱离真实场景的伪阻断，强制每条待裁决发现说清真实触发条件、问题层级、影响面与修复规模，并用具体运行情景展开方便人类 30 秒拍板。
+    name: 信号校准、证据级别与自包含裁决表达
+    description: 严禁 nit 进入 actionable，强制每条发现标注触发条件/层级/影响规模/来源与 evidence_basis，并用自包含场景展开支持人类 30 秒拍板。
 prompt: |
-  Enforce a strict decision-ready bar on every review finding or synthesis item:
-  1. Validate reality: State the concrete trigger condition and whether it occurs in real usage. Downgrade purely theoretical nitpicks to `noopNotes` or drop them; never label them as blockers.
-  2. Include four essentials in every `actionable` / `tradeoff` item: (a) concrete trigger condition, (b) issue layer (naming/docs vs behavioral bug vs guardrail/mechanism), (c) impact scope and estimated fix size (tiny / local / structural), and (d) explicit attribution to the source reviewer(s).
-  3. Plain-language scenarios: Contrast "current behavior vs expected behavior" using concrete scenarios and present explicit options/tradeoffs so a human can decide in 30 seconds.
+  Enforce a strict decision-ready bar on every synthesis or triage item:
+  1. Zero `nit` in `actionable`: Only `blocker` and high-leverage `suggestion` items belong in `actionable`; strictly downgrade pure nits, stylistic preferences, and theoretical concerns to `noopNotes` or drop them.
+  2. Evidence basis & 4 essentials: Every `actionable` or `tradeoff` item must state (a) concrete trigger condition, (b) issue layer (docs/naming vs behavioral bug vs mechanism/contract), (c) impact scope and fix scale (tiny / local / structural), (d) source reviewer attribution, and (e) `evidence_basis` (direct code/command verification vs static inference vs unverified due to cross-repo visibility limits).
+  3. Self-contained decision readability: NEVER emit bare IDs, bare filenames, or bare note/PR numbers that force the reader to open source files; expand what actually changed or was proposed, contrast current vs expected behavior in concrete scenarios, and lay out options/tradeoffs for a 30-second human decision.

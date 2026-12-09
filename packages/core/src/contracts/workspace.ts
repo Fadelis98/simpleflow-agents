@@ -26,6 +26,9 @@ export const RunIndexEntrySchema = z.object({
   status: RunStatusSchema,
   createdAt: z.string(),
   updatedAt: z.string(),
+  startedAt: z.string().optional(),
+  finishedAt: z.string().optional(),
+  error: z.string().optional(),
   stale: z.boolean().optional(),
 });
 

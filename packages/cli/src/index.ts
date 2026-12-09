@@ -7,6 +7,7 @@ import { handleExport } from "./commands/export.js";
 import { handleFormat } from "./commands/format.js";
 import { handleInit } from "./commands/init.js";
 import { handleInspect } from "./commands/inspect.js";
+import { handleLint } from "./commands/lint.js";
 import { handleList } from "./commands/list.js";
 import { handleResume } from "./commands/resume.js";
 import { handleRetry } from "./commands/retry.js";
@@ -48,6 +49,9 @@ async function main(): Promise<void> {
       break;
     case "validate":
       outcome = handleValidate(parsed);
+      break;
+    case "lint":
+      outcome = handleLint(parsed);
       break;
     case "list":
       outcome = handleList(parsed);

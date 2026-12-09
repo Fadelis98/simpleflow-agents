@@ -3,15 +3,31 @@ import { spawnSync } from "node:child_process";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
-import test from "node:test";
+import test, { after, before } from "node:test";
 import { fileURLToPath } from "node:url";
 
 const CLI_BIN = resolve(dirname(fileURLToPath(import.meta.url)), "../../dist/index.js");
 
-function runCli(args: string[], input?: string) {
+let defaultTestHome: string;
+before(() => {
+  defaultTestHome = mkdtempSync(join(tmpdir(), "sf-cli-home-"));
+});
+after(() => {
+  rmSync(defaultTestHome, { recursive: true, force: true });
+});
+
+function runCli(args: string[], input?: string, extraEnv?: Record<string, string | undefined>) {
+  const env: NodeJS.ProcessEnv = { ...process.env, SIMPLEFLOW_HOME: defaultTestHome };
+  if (extraEnv) {
+    for (const [k, v] of Object.entries(extraEnv)) {
+      if (v === undefined) delete env[k];
+      else env[k] = v;
+    }
+  }
   return spawnSync(process.execPath, [CLI_BIN, ...args], {
     encoding: "utf8",
     input,
+    env,
   });
 }
 
@@ -24,22 +40,22 @@ test("cli: --help and validate --json succeed with exit code 0", () => {
   assert.equal(val.status, 0);
   const parsed = JSON.parse(val.stdout) as { ok: boolean; data: { flowCount: number; lensCount: number } };
   assert.equal(parsed.ok, true);
-  assert.ok(parsed.data.flowCount >= 1);
-  assert.ok(parsed.data.lensCount >= 5);
+  assert.ok(parsed.data.flowCount >= 9);
+  assert.ok(parsed.data.lensCount >= 16);
 });
 
 test("cli: run -> exit 20 WAITING_HUMAN -> resume approve -> exit 0 COMPLETED, plus dry-run and errors", () => {
   const dir = mkdtempSync(join(tmpdir(), "sf-cli-"));
   try {
-    const dry = runCli(["run", "--flow", "implement-review-gate", "--cwd", dir, "--dry-run", "--json"]);
+    const dry = runCli(["run", "--flow", "check-fix-review-gate", "--cwd", dir, "--dry-run", "--json"]);
     assert.equal(dry.status, 0);
     const dryJson = JSON.parse(dry.stdout) as { ok: boolean; data: { flowId: string } };
-    assert.equal(dryJson.data.flowId, "implement-review-gate");
+    assert.equal(dryJson.data.flowId, "check-fix-review-gate");
 
     const started = runCli([
       "run",
       "--flow",
-      "implement-review-gate",
+      "check-fix-review-gate",
       "--cwd",
       dir,
       "--input-json",
@@ -78,7 +94,7 @@ test("cli: run -> exit 20 WAITING_HUMAN -> resume approve -> exit 0 COMPLETED, p
     const badJson = JSON.parse(bad.stdout) as { ok: boolean; error: string };
     assert.equal(badJson.ok, false);
 
-    const badInput = runCli(["run", "--flow", "implement-review-gate", "--cwd", dir, "--input-json", "[]"]);
+    const badInput = runCli(["run", "--flow", "check-fix-review-gate", "--cwd", dir, "--input-json", "[]"]);
     assert.equal(badInput.status, 1);
     assert.match(badInput.stderr, /\[SIMPLEFLOW\]\[ERROR\]/);
   } finally {
@@ -89,7 +105,7 @@ test("cli: run -> exit 20 WAITING_HUMAN -> resume approve -> exit 0 COMPLETED, p
 test("cli: supports --script, --script-stdin, call primitives, export --bundle-lenses, and format", () => {
   const dir = mkdtempSync(join(tmpdir(), "sf-cli-script-"));
   try {
-    const script = 'flow inline-cli "Inline CLI"\n\nnode a agent "Hello"\nnode b probe from=a "Check"\n\na -> b\n';
+    const script = 'flow inline-cli "Inline CLI"\n\nnode a agent "Hello"\nnode b agent mode=resume from=a readonly "Check"\n\na -> b\n';
     const byStdin = runCli(["run", "--script-stdin", "--cwd", dir, "--json"], script);
     assert.equal(byStdin.status, 0, byStdin.stderr || byStdin.stdout);
     const stdinEnv = JSON.parse(byStdin.stdout) as { ok: boolean; status: string };
@@ -110,11 +126,12 @@ test("cli: supports --script, --script-stdin, call primitives, export --bundle-l
     const agentEnv = JSON.parse(callAgent.stdout) as { ok: boolean; data: { sessionId: string } };
     assert.ok(agentEnv.data.sessionId);
 
-    const callProbe = runCli([
+    const callResumeReadonly = runCli([
       "call",
-      "probe",
+      "agent",
       "--cwd",
       dir,
+      "--readonly",
       "--mode",
       "resume",
       "--session-id",
@@ -123,7 +140,11 @@ test("cli: supports --script, --script-stdin, call primitives, export --bundle-l
       "Challenge work",
       "--json",
     ]);
-    assert.equal(callProbe.status, 0, callProbe.stderr || callProbe.stdout);
+    assert.equal(callResumeReadonly.status, 0, callResumeReadonly.stderr || callResumeReadonly.stdout);
+
+    const callRemovedProbe = runCli(["call", "probe", "--cwd", dir, "--prompt", "Should fail", "--json"]);
+    assert.equal(callRemovedProbe.status, 1);
+    assert.match(callRemovedProbe.stdout, /simpleflow call <agent\|synthesize>/);
 
     const sampleOut = join(dir, "sample.txt");
     writeFileSync(sampleOut, "Review finding: tighten schema boundary", "utf8");
@@ -140,7 +161,7 @@ test("cli: supports --script, --script-stdin, call primitives, export --bundle-l
     const synthEnv = JSON.parse(callSynth.stdout) as { ok: boolean; data: { structured: { verdict: string } } };
     assert.ok(synthEnv.data.structured.verdict);
 
-    const exported = runCli(["export", "--flow", "implement-review-gate", "--bundle-lenses", "--cwd", dir, "--json"]);
+    const exported = runCli(["export", "--flow", "check-fix-review-gate", "--bundle-lenses", "--cwd", dir, "--json"]);
     assert.equal(exported.status, 0);
     const expEnv = JSON.parse(exported.stdout) as { ok: boolean; data: { script: string } };
     assert.match(expEnv.data.script, /lens abstraction-level-check/);

@@ -3,7 +3,7 @@
 > **Document class**: Fact (accepted architectural record; amend status if superseded rather than deleting).
 
 - **Date**: 2026-12-01
-- **Status**: Accepted
+- **Status**: Accepted (Amended by [ADR 0008](0008-deterministic-check-node-and-pack-resources.md) and [ADR 0009](0009-remove-probe-node-and-converge-to-four-node-kinds.md))
 
 ## Context
 

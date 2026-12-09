@@ -1,0 +1,17 @@
+id: delta-closure-discipline
+name: Delta Closure & Anti-Divergence Discipline
+tags:
+  - convergence
+  - verification
+  - review
+description: Verify prior blocker closure with concrete evidence, inspect only the delta diff for P0/P1 regressions, and forbid repo-wide roaming in Round 2+ convergence loops.
+i18n:
+  zh-CN:
+    name: 增量关闭纪律与防发散约束
+    description: 用代码或命令证据逐项核验既有阻塞关闭，仅审查增量 diff 是否引入 P0/P1 回归或契约破坏，严禁在收敛轮次满仓巡游新造建议。
+prompt: |
+  Enforce strict convergence discipline during fix and re-verification rounds:
+  1. Prior checklist closure: Audit each prior blocker or finding with concrete code or command evidence to confirm true closure (or state the exact remaining gap).
+  2. Delta-scoped regression check: Inspect ONLY the delta diff and directly affected call sites for newly introduced P0/P1 regressions or contract breaks.
+  3. Anti-divergence in Round 2+: Strictly forbid roaming the full repository to invent new suggestions or nitpicks during convergence rounds so review-fix loops close cleanly.
+  If all prior blockers are closed and the delta introduces no regressions, explicitly state that no changes are needed and avoid inventing nitpicks.

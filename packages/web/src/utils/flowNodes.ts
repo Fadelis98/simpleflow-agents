@@ -5,7 +5,7 @@ export type LensCategory = "architecture" | "review" | "testing" | "verification
 export function getLensCategory(lens?: { tags: string[] }): LensCategory {
   if (!lens) return "default";
   const tags = lens.tags.map((t) => t.toLowerCase());
-  if (tags.includes("architecture") || tags.includes("probe") || tags.includes("refactor")) {
+  if (tags.includes("architecture") || tags.includes("refactor")) {
     return "architecture";
   }
   if (tags.includes("testing")) return "testing";

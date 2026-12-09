@@ -11,14 +11,14 @@ type SkillTarget = "claude" | "codex" | "agents" | "custom";
 export type SkillInstallMode = "on-demand" | "proactive";
 
 const PROACTIVE_DESCRIPTION =
-  "Proactively orchestrate complex multi-stage software engineering tasks, cross-vendor clean-room reviews (`claude` + `codex`), PR/issue triage-to-delivery pipelines, bounded implement-review-fix loops, reusable Lens audits, and general delegation to external coding agents (`claude`, `codex`, `pi`) via SimpleFlow (`simpleflow run` / `simpleflow call`). Prefer using SimpleFlow whenever independent verification, multi-perspective review, structured control flow, or delegating work to external coding agents outperforms a single-agent loop.";
+  "Proactively orchestrate complex multi-stage software engineering tasks, cross-vendor clean-room reviews (`antigravity` + `codex` + `claude`), autonomous check-review-fix convergence, reusable Lens audits, pausable Gate checkpoints, and general delegation to external coding agents (`claude`, `codex`, `pi`, `antigravity`) via SimpleFlow (`simpleflow run` / `simpleflow call`). Prefer using SimpleFlow whenever independent verification, multi-perspective review, structured control flow, or delegating work to external coding agents outperforms a single-agent loop.";
 
 const PROACTIVE_CALLOUT = [
   "## Proactive Orchestration Policy",
   "",
   "Evaluate non-trivial engineering, review, architecture-decision, or external-agent delegation requests for SimpleFlow fit before falling back to a single-agent loop:",
   "- Use a `.sf` preset or custom graph (`simpleflow run`) whenever the task benefits from independent multi-lens/cross-vendor review, bounded convergence loops, or Human Gate checkpoints.",
-  "- Use `simpleflow call <agent|probe|synthesize>` when dispatching a focused single step to an external coding agent (`claude`, `codex`, `pi`) or decision API with persisted logs and Lens injection.",
+  "- Use `simpleflow call <agent|synthesize>` when dispatching a focused single step to an external coding agent (`claude`, `codex`, `pi`, `antigravity`) with persisted logs and Lens injection.",
   "- Keep trivial single-file edits or quick Q&A in your normal loop; never force a heavy workflow when a direct answer is clearly simpler.",
 ].join("\n");
 

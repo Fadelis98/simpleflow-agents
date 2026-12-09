@@ -21,7 +21,13 @@ export const NodeIdSchema = z
   .string()
   .regex(/^[a-zA-Z0-9][a-zA-Z0-9_-]*$/, "Invalid node id");
 
-export const FlowNodeKindSchema = z.enum(["agent", "probe", "synthesize", "gate"]);
+export const FlowNodeKindSchema = z.enum(["agent", "synthesize", "gate", "check"]);
+
+export const FlowGroupSchema = z.object({
+  id: NodeIdSchema,
+  name: z.string().optional(),
+  nodeIds: z.array(NodeIdSchema).min(1),
+});
 
 export const FlowNodePositionSchema = z.object({
   x: z.number().finite(),
@@ -55,16 +61,17 @@ export const FlowNodeSchema = z.object({
   session_from: z.union([z.string(), z.array(z.string())]).optional(),
   access: NodeAccessSchema.optional(),
   readonly: z.boolean().optional(),
-  allow_noop: z.boolean().optional(),
   lenses: z.array(z.string()).default([]),
   inject: z.string().optional(),
   output_schema: OutputSchemaRefSchema.optional(),
   timeout_ms: z.number().int().positive().optional(),
+  cmd: z.array(z.string().min(1)).min(1).optional(),
+  sha256: z.string().regex(/^[a-fA-F0-9]{64}$/).optional(),
   from: z.union([z.string(), z.array(z.string())]).optional(),
   review_from: z.string().optional(),
   allowed_actions: z.array(GateActionSchema).optional(),
   pos: FlowNodePositionSchema.optional(),
-});
+}).strict();
 
 export const FlowEdgeKindSchema = z.enum(["control", "context"]);
 
@@ -112,15 +119,18 @@ export const FlowSchema = z.object({
   name: z.string().min(1),
   description: z.string().default(""),
   version: z.string().default("1"),
+  resourcesDir: z.string().optional(),
   default_coding_provider: z.string().optional(),
   default_decision_provider: z.string().optional(),
   max_steps: z.number().int().min(1).max(200).default(50),
   concurrency: z.number().int().min(1).max(16).default(4),
   lenses: z.array(z.string()).default([]),
   inlineLenses: z.array(InlineLensSchema).default([]),
+  groups: z.array(FlowGroupSchema).default([]),
   nodes: z.array(FlowNodeSchema).min(1),
   edges: z.array(FlowEdgeSchema).default([]),
   source: z.enum(["preset", "global", "project", "user", "file", "inline"]).optional(),
+  pack: z.string().optional(),
   filePath: z.string().optional(),
   rawScript: z.string().optional(),
 });
@@ -128,6 +138,7 @@ export const FlowSchema = z.object({
 export type SessionMode = z.infer<typeof SessionModeSchema>;
 export type OutputSchemaRef = z.infer<typeof OutputSchemaRefSchema>;
 export type FlowNodeKind = z.infer<typeof FlowNodeKindSchema>;
+export type FlowGroup = z.infer<typeof FlowGroupSchema>;
 export type FlowNodePosition = z.infer<typeof FlowNodePositionSchema>;
 export type InlineLens = z.infer<typeof InlineLensSchema>;
 export type FlowNode = z.infer<typeof FlowNodeSchema>;
@@ -144,6 +155,10 @@ export function applyNodeKindDefaults(node: FlowNode): FlowNode {
           ? base.allowed_actions
           : [...DEFAULT_GATE_ACTIONS],
     };
+  }
+
+  if (base.kind === "check") {
+    return base;
   }
 
   // Keep conflicting explicit (access, readonly) intact so validator surfaces an explicit error.
@@ -163,14 +178,6 @@ export function applyNodeKindDefaults(node: FlowNode): FlowNode {
         session_mode: base.session_mode ?? "fresh",
         access: effectiveAccess,
         readonly: effectiveReadonly,
-      };
-    case "probe":
-      return {
-        ...base,
-        session_mode: base.session_mode ?? "resume",
-        access: effectiveAccess,
-        readonly: effectiveReadonly,
-        allow_noop: base.allow_noop ?? true,
       };
     case "synthesize":
       return {

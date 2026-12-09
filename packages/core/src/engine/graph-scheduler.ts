@@ -8,6 +8,7 @@ import {
   type RunState,
 } from "../contracts/index.js";
 import { evaluateCondition, type ExprContext } from "../expr.js";
+import { buildVisitsMap } from "./step-helpers.js";
 
 export function isBackEdge(edge: FlowEdge, nodeOrder: Map<string, number>): boolean {
   const fromIdx = nodeOrder.get(edge.from) ?? 0;
@@ -128,13 +129,23 @@ export function evaluateOutgoingEdges(
   const firedEdges: FlowEdge[] = [];
   const nextNodeIds: string[] = [];
 
+  const rawVisits =
+    exprCtx.visits && typeof exprCtx.visits === "object" && !Array.isArray(exprCtx.visits)
+      ? (exprCtx.visits as Record<string, unknown>)
+      : {};
+  const normalizedVisits: Record<string, unknown> = buildVisitsMap(cursor.nodeVisitCounts, flow);
+  for (const [k, v] of Object.entries(rawVisits)) {
+    if (v !== undefined) normalizedVisits[k] = v;
+  }
+  const effectiveCtx: ExprContext = { ...exprCtx, visits: normalizedVisits };
+
   for (const edge of flow.edges) {
     if (!isControlEdge(edge) || edge.from !== sourceNodeId) continue;
     const count = cursor.edgeFireCounts[edge.id] ?? 0;
     if (edge.max !== undefined && count >= edge.max) {
       continue;
     }
-    if (edge.when && !evaluateCondition(edge.when, exprCtx)) {
+    if (edge.when && !evaluateCondition(edge.when, effectiveCtx)) {
       continue;
     }
     cursor.edgeFireCounts[edge.id] = count + 1;
@@ -221,6 +232,8 @@ export function resolveGraphForkTarget(
     pendingGateInjections: {},
   };
 
+  const packName = flow.pack ?? sourceState.flowPack;
+  const packResources = flow.resourcesDir ?? sourceState.flowResourcesDir ?? "";
   const exprCtx: ExprContext = {
     input: sourceState.input,
     state: {
@@ -229,7 +242,8 @@ export function resolveGraphForkTarget(
       status: sourceState.status,
     },
     steps: keptSteps,
-    visits: nodeVisitCounts,
+    visits: buildVisitsMap(nodeVisitCounts, flow),
+    ...(packName ? { pack: { name: packName, resources: packResources } } : {}),
   };
 
   const { nextNodeIds } = evaluateOutgoingEdges(flow, fromStepId, exprCtx, tempCursor);

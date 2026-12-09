@@ -15,8 +15,48 @@ import {
   type RunEvent,
   type RunState,
 } from "../contracts/index.js";
-
+import { LegacyFlowSnapshotError } from "../dsl/index.js";
+import { derivePackMetadataFromFlowPath } from "./asset-loader.js";
 import { resolveDefaultRunsDir } from "./global-registry.js";
+
+export class RunNotFoundError extends Error {
+  readonly code = "RUN_NOT_FOUND" as const;
+
+  constructor(
+    readonly runId: string,
+    readonly filePath?: string
+  ) {
+    super(
+      filePath
+        ? `Run '${runId}' not found at ${filePath}.`
+        : `Run '${runId}' not found across active workspace or registered workspaces.`
+    );
+    this.name = "RunNotFoundError";
+  }
+}
+
+export class RunStateCorruptError extends Error {
+  readonly code = "RUN_STATE_CORRUPT" as const;
+
+  constructor(
+    readonly runId: string,
+    readonly filePath: string,
+    cause: unknown
+  ) {
+    const detail = cause instanceof Error ? cause.message : String(cause);
+    super(`Corrupted run state for '${runId}' at ${filePath}: ${detail}`);
+    this.name = "RunStateCorruptError";
+  }
+}
+
+function hasLegacyProbeStep(raw: unknown): boolean {
+  if (!raw || typeof raw !== "object") return false;
+  const steps = (raw as { steps?: unknown }).steps;
+  if (!steps || typeof steps !== "object") return false;
+  return Object.values(steps as Record<string, unknown>).some(
+    (s) => Boolean(s && typeof s === "object" && (s as { type?: unknown }).type === "probe")
+  );
+}
 
 function sanitizeSegment(raw: string): string {
   const trimmed = raw.trim();
@@ -95,10 +135,22 @@ export class RunStore {
   loadState(runId: string): RunState {
     const file = join(this.runDir(runId), "state.json");
     if (!existsSync(file)) {
-      throw new Error(`Run '${runId}' not found at ${file}.`);
+      throw new RunNotFoundError(runId, file);
     }
-    const raw = JSON.parse(readFileSync(file, "utf8")) as unknown;
-    return RunStateSchema.parse(raw);
+    let raw: unknown;
+    try {
+      raw = JSON.parse(readFileSync(file, "utf8")) as unknown;
+    } catch (err) {
+      throw new RunStateCorruptError(runId, file, err);
+    }
+    try {
+      return RunStateSchema.parse(raw);
+    } catch (err) {
+      if (hasLegacyProbeStep(raw)) {
+        throw new LegacyFlowSnapshotError(runId, "StepRecord contains removed node kind 'probe'");
+      }
+      throw new RunStateCorruptError(runId, file, err);
+    }
   }
 
   loadEvents(runId: string): RunEvent[] {
@@ -161,11 +213,24 @@ export class RunStore {
         )
       : undefined;
 
+    const derivedPack =
+      !source.flowPack || !source.flowResourcesDir
+        ? derivePackMetadataFromFlowPath(source.flowFilePath)
+        : undefined;
+    const flowPack = source.flowPack ?? derivedPack?.pack;
+    const flowResourcesDir =
+      source.flowResourcesDir ??
+      (derivedPack && (!source.flowPack || derivedPack.pack === source.flowPack)
+        ? derivedPack.resourcesDir
+        : undefined);
+
     const forked: RunState = {
       runId: newRunId,
       flowId: source.flowId,
       flowName: source.flowName,
       flowFilePath: source.flowFilePath,
+      ...(flowPack !== undefined ? { flowPack } : {}),
+      ...(flowResourcesDir !== undefined ? { flowResourcesDir } : {}),
       flowScript: snapshot,
       cwd: source.cwd,
       status: "RUNNING",

@@ -1,13 +1,13 @@
 {
   "name": "@simpleflow/web",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "private": true,
   "type": "module",
   "scripts": {
     "dev": "vite",
     "build": "vite build",
     "typecheck": "tsc --noEmit",
-    "test": "node -e \"console.log('web typecheck/build verified')\""
+    "test": "node -e \"import('node:fs').then(fs => fs.rmSync('build', { recursive: true, force: true }))\" && tsc -p tsconfig.test.json && node --test build/test/*.test.js"
   },
   "dependencies": {
     "@dagrejs/dagre": "^3.1.4",

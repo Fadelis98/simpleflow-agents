@@ -27,7 +27,6 @@ interface GoldenStepExpectation {
   expectExecutionOrder?: string[];
   expectSavedLensId?: string;
   expectSynthVerdict?: SynthesizeResult["verdict"];
-  expectNoopStep?: string;
   expectForkDegradedStep?: string;
 }
 
@@ -101,9 +100,6 @@ function assertExpectations(
       | undefined;
     assert.equal(synth?.verdict, exp.expectSynthVerdict, `${prefix} synthesize verdict`);
   }
-  if (exp.expectNoopStep) {
-    assert.equal(state.steps[exp.expectNoopStep]?.noop, true, `${prefix} expected noop on ${exp.expectNoopStep}`);
-  }
   if (exp.expectForkDegradedStep) {
     assert.equal(
       state.steps[exp.expectForkDegradedStep]?.degradedFromFork,
@@ -124,9 +120,13 @@ export async function handleVerifyGolden(
     throw new Error(`No golden scenarios found in ${dir}.`);
   }
 
+  const prevHome = process.env.SIMPLEFLOW_HOME;
+  const fakeHome = mkdtempSync(join(tmpdir(), "sf-golden-home-"));
+  process.env.SIMPLEFLOW_HOME = fakeHome;
   const results: Array<{ id: string; ok: boolean; runId: string; eventsCount: number }> = [];
 
-  for (const file of files) {
+  try {
+    for (const file of files) {
     const scenario = JSON.parse(readFileSync(join(dir, file), "utf8")) as GoldenScenario;
     const tempDir = mkdtempSync(join(tmpdir(), `sf-golden-${scenario.id}-`));
     try {
@@ -169,6 +169,11 @@ export async function handleVerifyGolden(
     } finally {
       rmSync(tempDir, { recursive: true, force: true });
     }
+  }
+  } finally {
+    if (prevHome === undefined) delete process.env.SIMPLEFLOW_HOME;
+    else process.env.SIMPLEFLOW_HOME = prevHome;
+    rmSync(fakeHome, { recursive: true, force: true });
   }
 
   return {

@@ -25,7 +25,7 @@ export interface ProviderInfo {
   id: string;
   kind: string;
   capabilities: {
-    tier: "cli" | "api";
+    tier: "cli";
     supportsResume: boolean;
     supportsFork: boolean;
     supportsStreaming: boolean;

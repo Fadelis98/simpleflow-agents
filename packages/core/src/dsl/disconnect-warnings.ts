@@ -13,7 +13,8 @@ export type FlowValidationWarningCode =
   | "GATE_LOOP_HISTORY_MISSING"
   | "PARALLEL_WRITE_BATCH"
   | "INPUT_KEY_UNUSED"
-  | "INPUT_KEY_MISSING";
+  | "INPUT_KEY_MISSING"
+  | "CHECK_UNGUARDED_OUTGOING";
 
 export interface FlowValidationWarning {
   code: FlowValidationWarningCode;
@@ -358,6 +359,27 @@ export function detectInputKeyWarnings(
   return warnings;
 }
 
+export function detectCheckUnguardedOutgoing(flow: Flow): FlowValidationWarning[] {
+  const warnings: FlowValidationWarning[] = [];
+  for (const node of flow.nodes) {
+    if (node.kind !== "check") continue;
+    const outgoing = flow.edges.filter((e) => isControlEdge(e) && e.from === node.id);
+    if (outgoing.length === 0) continue;
+    const hasUnconditional = outgoing.some((e) => !e.when);
+    const statusPattern = new RegExp(`\\bsteps\\.${node.id}\\.(ok|exitCode)\\b`);
+    const anyReferencesStatus = outgoing.some((e) => e.when && statusPattern.test(e.when));
+    if (hasUnconditional || !anyReferencesStatus) {
+      warnings.push({
+        code: "CHECK_UNGUARDED_OUTGOING",
+        from: node.id,
+        to: outgoing.map((e) => e.to).join(", "),
+        message: `Check node '${node.id}' has outgoing control edges without 'steps.${node.id}.ok' or 'steps.${node.id}.exitCode' guards; non-zero exit codes still complete the step.`,
+      });
+    }
+  }
+  return warnings;
+}
+
 export function detectFlowWarnings(flow: Flow): FlowValidationWarning[] {
   const nodeMap = new Map<string, FlowNode>(flow.nodes.map((n) => [n.id, n]));
   const controlAdj = buildControlAdj(flow);
@@ -366,5 +388,6 @@ export function detectFlowWarnings(flow: Flow): FlowValidationWarning[] {
     ...detectContextEdgeRaces(flow, nodeMap, controlAdj),
     ...detectGateLoopHistoryMissing(flow, nodeMap, controlAdj),
     ...detectParallelWriteBatches(flow, nodeMap),
+    ...detectCheckUnguardedOutgoing(flow),
   ];
 }

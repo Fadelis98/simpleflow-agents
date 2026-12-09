@@ -3,7 +3,7 @@ import { spawnSync } from "node:child_process";
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
-import test from "node:test";
+import test, { after, before } from "node:test";
 import { fileURLToPath } from "node:url";
 
 const CLI_BIN = resolve(dirname(fileURLToPath(import.meta.url)), "../../dist/index.js");
@@ -11,8 +11,16 @@ const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "../../../.."
 const INSTALL_SCRIPT = join(REPO_ROOT, "scripts", "install.sh");
 const PACK_SCRIPT = join(REPO_ROOT, "scripts", "pack-release.sh");
 
+let defaultOnboardingHome: string;
+before(() => {
+  defaultOnboardingHome = mkdtempSync(join(tmpdir(), "sf-onboard-home-"));
+});
+after(() => {
+  rmSync(defaultOnboardingHome, { recursive: true, force: true });
+});
+
 function runCli(args: string[], extraEnv?: Record<string, string | undefined>) {
-  const env: NodeJS.ProcessEnv = { ...process.env };
+  const env: NodeJS.ProcessEnv = { ...process.env, SIMPLEFLOW_HOME: defaultOnboardingHome };
   if (extraEnv) {
     for (const [k, v] of Object.entries(extraEnv)) {
       if (v === undefined) delete env[k];
@@ -25,7 +33,7 @@ function runCli(args: string[], extraEnv?: Record<string, string | undefined>) {
   });
 }
 
-test("onboarding: doctor detects binaries, non-executable files, pi/codex access=none warning, and hides secrets", () => {
+test("onboarding: doctor detects CLI binaries (including agy), non-executable files, and pi-only defaults", () => {
   const tmp = mkdtempSync(join(tmpdir(), "sf-doctor-"));
   const fakeBinDir = join(tmp, "bin");
   const fakeHome = join(tmp, "sf-home");
@@ -33,11 +41,13 @@ test("onboarding: doctor detects binaries, non-executable files, pi/codex access
   const fakeClaude = join(fakeBinDir, "claude");
   writeFileSync(fakeClaude, "#!/usr/bin/env sh\necho claude\n", "utf8");
   chmodSync(fakeClaude, 0o755);
+  const fakeAgy = join(fakeBinDir, "agy");
+  writeFileSync(fakeAgy, "#!/usr/bin/env sh\necho agy\n", "utf8");
+  chmodSync(fakeAgy, 0o755);
   const nonExecCodex = join(fakeBinDir, "codex");
   writeFileSync(nonExecCodex, "#!/usr/bin/env sh\necho codex\n", "utf8");
   chmodSync(nonExecCodex, 0o644);
 
-  const secret = "sk-super-secret-value-do-not-leak";
   try {
     const res = runCli(["doctor", "--cwd", tmp, "--json"], {
       SIMPLEFLOW_HOME: fakeHome,
@@ -45,19 +55,14 @@ test("onboarding: doctor detects binaries, non-executable files, pi/codex access
       CLAUDE_BIN: undefined,
       CODEX_BIN: undefined,
       PI_BIN: undefined,
-      ANTHROPIC_API_KEY: secret,
-      OPENAI_API_KEY: undefined,
-      GEMINI_API_KEY: undefined,
-      DEEPSEEK_API_KEY: undefined,
+      AGY_BIN: undefined,
     });
     assert.equal(res.status, 0, res.stderr || res.stdout);
-    assert.equal(res.stdout.includes(secret), false, "doctor must never echo secret values");
     const parsed = JSON.parse(res.stdout) as {
       ok: boolean;
       data: {
         presetsAvailable: boolean;
-        cliProviders: Array<{ id: string; available: boolean; status: string; resolvedPath?: string }>;
-        apiProviders: Array<{ id: string; configured: boolean }>;
+        cliProviders: Array<{ id: string; bin: string; available: boolean; status: string; resolvedPath?: string }>;
         recommended: { codingProvider: string; decisionProvider: string };
       };
     };
@@ -67,16 +72,18 @@ test("onboarding: doctor detects binaries, non-executable files, pi/codex access
     assert.equal(claudeProbe?.available, true);
     assert.equal(claudeProbe?.status, "ok");
     assert.equal(claudeProbe?.resolvedPath, fakeClaude);
+    const agyProbe = parsed.data.cliProviders.find((p) => p.id === "antigravity");
+    assert.equal(agyProbe?.bin, "agy");
+    assert.equal(agyProbe?.available, true);
+    assert.equal(agyProbe?.resolvedPath, fakeAgy);
     const codexProbe = parsed.data.cliProviders.find((p) => p.id === "codex");
     assert.equal(codexProbe?.available, false);
     assert.equal(codexProbe?.status, "not_executable");
     assert.equal(codexProbe?.resolvedPath, nonExecCodex);
-    const anthProbe = parsed.data.apiProviders.find((p) => p.id === "anthropic");
-    assert.equal(anthProbe?.configured, true);
     assert.equal(parsed.data.recommended.codingProvider, "claude");
-    assert.equal(parsed.data.recommended.decisionProvider, "anthropic");
+    assert.equal(parsed.data.recommended.decisionProvider, "claude");
 
-    // pi-only without API key must NOT recommend pi as decisionProvider (pi rejects access=none)
+    // pi-only recommends pi for both coding and decision (pi supports access=none via --no-tools)
     const piOnlyBin = join(tmp, "bin-pi");
     mkdirSync(piOnlyBin, { recursive: true });
     const fakePi = join(piOnlyBin, "pi");
@@ -88,18 +95,14 @@ test("onboarding: doctor detects binaries, non-executable files, pi/codex access
       CLAUDE_BIN: undefined,
       CODEX_BIN: undefined,
       PI_BIN: undefined,
-      ANTHROPIC_API_KEY: undefined,
-      OPENAI_API_KEY: undefined,
-      GEMINI_API_KEY: undefined,
-      DEEPSEEK_API_KEY: undefined,
+      AGY_BIN: undefined,
     });
     assert.equal(piRes.status, 0);
     const piParsed = JSON.parse(piRes.stdout) as {
       data: { recommended: { codingProvider: string; decisionProvider: string; warnings: string[] } };
     };
     assert.equal(piParsed.data.recommended.codingProvider, "pi");
-    assert.equal(piParsed.data.recommended.decisionProvider, "mock");
-    assert.ok(piParsed.data.recommended.warnings.some((w) => w.includes("access=none")));
+    assert.equal(piParsed.data.recommended.decisionProvider, "pi");
 
     // Missing presets via invalid SIMPLEFLOW_PRESETS_DIR causes exit 1
     const badPresets = runCli(["doctor", "--cwd", tmp, "--json"], {
@@ -122,18 +125,17 @@ test("onboarding: init preserves custom providers on --force and respects commen
   mkdirSync(repoDir, { recursive: true });
   mkdirSync(fakeHome, { recursive: true });
   try {
-    // Seed a custom provider in global config
+    // Seed a custom CLI provider in global config
     writeFileSync(
       join(fakeHome, "config.yaml"),
       [
         "defaultCodingProvider: mock",
         "defaultDecisionProvider: mock",
         "providers:",
-        "  my-custom-api:",
-        "    tier: api",
-        "    kind: openai",
+        "  my-custom-cli:",
+        "    tier: cli",
+        "    kind: claude",
         "    model: custom-model",
-        "    apiKeyEnv: CUSTOM_API_KEY",
         "",
       ].join("\n"),
       "utf8"
@@ -150,7 +152,7 @@ test("onboarding: init preserves custom providers on --force and respects commen
 
     // --force updates defaults, accepts custom provider name, and preserves existing providers
     const forced = runCli(
-      ["init", "--global", "--provider", "codex", "--decision-provider", "my-custom-api", "--force", "--json"],
+      ["init", "--global", "--provider", "codex", "--decision-provider", "my-custom-cli", "--force", "--json"],
       { SIMPLEFLOW_HOME: fakeHome }
     );
     assert.equal(forced.status, 0, forced.stderr || forced.stdout);
@@ -159,10 +161,10 @@ test("onboarding: init preserves custom providers on --force and respects commen
       data: { preservedProviders: string[]; config: { defaultDecisionProvider: string } };
     };
     assert.equal(forcedEnv.ok, true);
-    assert.deepEqual(forcedEnv.data.preservedProviders, ["my-custom-api"]);
-    assert.equal(forcedEnv.data.config.defaultDecisionProvider, "my-custom-api");
+    assert.deepEqual(forcedEnv.data.preservedProviders, ["my-custom-cli"]);
+    assert.equal(forcedEnv.data.config.defaultDecisionProvider, "my-custom-cli");
     const yamlContent = readFileSync(join(fakeHome, "config.yaml"), "utf8");
-    assert.match(yamlContent, /my-custom-api:/);
+    assert.match(yamlContent, /my-custom-cli:/);
 
     // Commented .gitignore entry should still trigger hint
     writeFileSync(join(repoDir, ".gitignore"), "# .simpleflow/\nnode_modules/\n", "utf8");
@@ -410,10 +412,13 @@ test("onboarding: skill install copies references, supports on-demand/proactive 
     assert.equal(installJson.data.mode, "on-demand");
     assert.ok(installJson.data.files.includes("SKILL.md"));
     assert.ok(installJson.data.files.some((f) => f.endsWith("workflow-design.md")));
-    assert.equal(installJson.data.materializedExamples.length, 5);
+    assert.equal(installJson.data.materializedExamples.length, 9);
     assert.equal(existsSync(join(installJson.data.destDir, "references", "workflow-design.md")), true);
-    assert.equal(existsSync(join(installJson.data.destDir, "examples", "issue-to-delivery.sf")), true);
+    assert.equal(existsSync(join(installJson.data.destDir, "examples", "autonomous-deliver-converge.sf")), true);
+    assert.equal(existsSync(join(installJson.data.destDir, "examples", "doc-design-review.sf")), true);
     assert.equal(existsSync(join(installJson.data.destDir, "examples", "investigate-decide-gate.sf")), true);
+    assert.equal(existsSync(join(installJson.data.destDir, "examples", "implement-review-gate.sf")), false);
+    assert.equal(existsSync(join(installJson.data.destDir, "examples", "issue-to-delivery.sf")), false);
     const onDemandText = readFileSync(installJson.data.destPath, "utf8");
     assert.doesNotMatch(onDemandText, /frontend agent/i);
     assert.match(onDemandText, /on demand/i);
@@ -437,6 +442,18 @@ test("onboarding: skill install copies references, supports on-demand/proactive 
       data: { lenses: Array<{ id: string; description: string; i18n?: Record<string, { name?: string }> }> };
     };
     assert.equal(listJson.ok, true);
+    assert.equal(listJson.data.lenses.length, 16);
+    for (const newLensId of [
+      "trust-boundary-and-restraint",
+      "premise-and-overfitting-check",
+      "evidence-and-provenance-honesty",
+      "delta-closure-discipline",
+      "observable-verification-and-negative-control",
+      "rollout-cutover-and-reversibility",
+    ]) {
+      const found = listJson.data.lenses.find((l) => l.id === newLensId);
+      assert.ok(found && found.description.length > 0 && found.i18n?.["zh-CN"]?.name, `Missing or incomplete lens ${newLensId}`);
+    }
     const absLens = listJson.data.lenses.find((l) => l.id === "abstraction-level-check");
     assert.ok(absLens && absLens.description.length > 0);
     assert.ok(absLens.i18n?.["zh-CN"]?.name);
@@ -450,14 +467,15 @@ test("onboarding: skill install copies references, supports on-demand/proactive 
       data: { lensId: string; prompt: string; yaml: string };
     };
     assert.equal(exportJson.data.lensId, "abstraction-level-check");
-    assert.match(exportJson.data.prompt, /NO_OP/);
+    assert.match(exportJson.data.prompt, /no changes are needed/i);
+    assert.doesNotMatch(exportJson.data.prompt, /\bNO_OP\b/);
 
     const dryRes = runCli(
-      ["run", "--flow", "issue-to-delivery", "--cwd", tmp, "--dry-run", "--input-json", '{"task":"X","unused_flag":1}'],
+      ["run", "--flow", "investigate-decide-gate", "--cwd", tmp, "--dry-run", "--input-json", '{"task":"X","unused_flag":1}'],
       { SIMPLEFLOW_HOME: fakeHome }
     );
     assert.equal(dryRes.status, 0, dryRes.stderr || dryRes.stdout);
-    assert.match(dryRes.stdout, /Read,Glob,Grep only \(no Bash\/MCP\)/);
+    assert.match(dryRes.stdout, /Read,Glob,Grep,Bash \(strict MCP, best-effort readonly\)/);
     assert.match(dryRes.stdout, /\[WARN\]\[INPUT_KEY_UNUSED\]/);
 
     // Codex write node X-ray explicitly notes .git is read-only

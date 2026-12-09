@@ -19,14 +19,6 @@ export interface CliProviderProbe {
   status: "ok" | "not_found" | "not_executable";
 }
 
-export interface ApiProviderProbe {
-  id: string;
-  kind: string;
-  apiKeyEnv: string;
-  configured: boolean;
-  model: string;
-}
-
 export interface EnvironmentProbe {
   nodeVersion: string;
   nodeSupported: boolean;
@@ -45,7 +37,6 @@ export interface EnvironmentProbe {
   skillFile?: string;
   skillAvailable: boolean;
   cliProviders: CliProviderProbe[];
-  apiProviders: ApiProviderProbe[];
   activeConfig: {
     defaultCodingProvider: string;
     defaultDecisionProvider: string;
@@ -61,6 +52,14 @@ const CLI_ENV_OVERRIDES: Record<string, string> = {
   claude: "CLAUDE_BIN",
   codex: "CODEX_BIN",
   pi: "PI_BIN",
+  antigravity: "AGY_BIN",
+};
+
+const CLI_DEFAULT_BINS: Record<string, string> = {
+  claude: "claude",
+  codex: "codex",
+  pi: "pi",
+  antigravity: "agy",
 };
 
 export function isNodeVersionSupported(version: string, minMajor = 22, minMinor = 14): boolean {
@@ -173,6 +172,7 @@ export function probeEnvironment(cwdInput: string, env: NodeJS.ProcessEnv = proc
     const bin =
       (cfg.tier === "cli" && cfg.bin ? cfg.bin : undefined) ??
       (envVar && env[envVar]?.trim() ? env[envVar]!.trim() : undefined) ??
+      CLI_DEFAULT_BINS[cfg.kind] ??
       cfg.kind;
     const found = findExecutableOnPath(bin, env);
     cliProviders.push({
@@ -184,28 +184,6 @@ export function probeEnvironment(cwdInput: string, env: NodeJS.ProcessEnv = proc
     });
   }
 
-  const apiProviders: ApiProviderProbe[] = [];
-  const seenApiIds = new Set<string>();
-  const preferredApiOrder = ["anthropic", "openai", "gemini", "deepseek"];
-  const orderedApiIds = [
-    ...preferredApiOrder.filter((id) => id in mergedProviders),
-    ...Object.keys(mergedProviders).filter((id) => !preferredApiOrder.includes(id)),
-  ];
-  for (const id of orderedApiIds) {
-    if (seenApiIds.has(id)) continue;
-    const cfg = mergedProviders[id];
-    if (!cfg || cfg.tier !== "api") continue;
-    seenApiIds.add(id);
-    const apiKeyEnv = cfg.apiKeyEnv ?? `${id.toUpperCase()}_API_KEY`;
-    apiProviders.push({
-      id,
-      kind: cfg.kind,
-      apiKeyEnv,
-      configured: Boolean(env[apiKeyEnv]?.trim()),
-      model: cfg.model,
-    });
-  }
-
   const presetsDir = locatePresetsDir({ env });
   const presetsAvailable = Boolean(presetsDir);
   const webDistDir = resolveWebDistDir(env);
@@ -213,25 +191,12 @@ export function probeEnvironment(cwdInput: string, env: NodeJS.ProcessEnv = proc
   const skillFile = resolveSkillFile(env);
 
   const availableCli = cliProviders.filter((p) => p.available).map((p) => p.id);
-  const availableApi = apiProviders.filter((p) => p.configured).map((p) => p.id);
   const warnings: string[] = [];
 
-  const preferredCodingOrder = ["claude", "codex", "pi"];
+  const preferredCodingOrder = ["claude", "codex", "pi", "antigravity"];
   const recommendedCoding =
     preferredCodingOrder.find((id) => availableCli.includes(id)) ?? availableCli[0] ?? "mock";
-
-  // Only Tier 2 APIs and claude support access=none (the default for synthesize nodes).
-  // Both codex and pi reject access=none, so never auto-recommend them as decisionProvider.
-  let recommendedDecision = "mock";
-  if (availableApi[0]) {
-    recommendedDecision = availableApi[0];
-  } else if (availableCli.includes("claude")) {
-    recommendedDecision = "claude";
-  } else if (availableCli.length > 0) {
-    warnings.push(
-      `Detected CLI provider(s) [${availableCli.join(", ")}] without a Tier 2 API key or 'claude'. Because 'codex' and 'pi' reject access=none on synthesize nodes, defaultDecisionProvider remains 'mock' until you export an API key (e.g. ANTHROPIC_API_KEY / OPENAI_API_KEY / GEMINI_API_KEY / DEEPSEEK_API_KEY) or override access=readonly on synthesize nodes.`
-    );
-  }
+  const recommendedDecision = recommendedCoding;
 
   return {
     nodeVersion: process.version,
@@ -251,7 +216,6 @@ export function probeEnvironment(cwdInput: string, env: NodeJS.ProcessEnv = proc
     skillFile,
     skillAvailable: Boolean(skillFile),
     cliProviders,
-    apiProviders,
     activeConfig: {
       defaultCodingProvider: config.defaultCodingProvider,
       defaultDecisionProvider: config.defaultDecisionProvider,

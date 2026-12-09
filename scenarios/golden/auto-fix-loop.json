@@ -1,0 +1,37 @@
+{
+  "id": "auto-fix-loop",
+  "description": "Autonomous convergence topology (mirroring autonomous-deliver-converge with default mock providers) auto-fixes MINOR_FIX via resume before re-checking, re-reviewing, and completing at closeout_report on PASS.",
+  "script": "flow auto-fix-golden \"Autonomous Auto-Fix Loop\"\n\nnode implement agent mode=fresh lenses=[abstraction-level-check, long-term-health] \"Implement: {{input.task}}\"\nnode check_gate check cmd=[\"node\", \"-e\", \"console.log(JSON.stringify({ ok: true }))\"] timeout=30000\nnode fix_check agent mode=resume from=[fix_check, implement] lenses=[root-cause-and-fail-fast] \"Fix check failures\"\nnode rev_arch agent readonly lenses=[abstraction-level-check] \"Review arch\"\nnode rev_contract agent readonly lenses=[contract-drift-and-boundary-check, observable-verification-and-negative-control] \"Review contract\"\nnode rev_reliability agent readonly lenses=[root-cause-and-fail-fast] \"Review reliability\"\nnode synth synthesize from=[rev_arch, rev_contract, rev_reliability] access=none lenses=[tradeoff-over-patching, signal-and-impact-calibration] \"Synthesize\"\nnode auto_fix agent mode=resume from=[auto_fix, fix_check, implement] lenses=[delta-closure-discipline, root-cause-and-fail-fast] \"Auto-fix objective findings\"\nnode closeout_report agent readonly mode=fresh lenses=[evidence-and-provenance-honesty] \"Emit closeout report\"\n\nimplement -> check_gate\ncheck_gate -> fix_check when=\"!steps.check_gate.ok\" max=3\nfix_check -> check_gate\ncheck_gate -> [rev_arch, rev_contract, rev_reliability] when=\"steps.check_gate.ok\"\n[rev_arch, rev_contract, rev_reliability] -> synth\nsynth -> auto_fix when=\"steps.synth.data.verdict == 'MINOR_FIX' && visits.synth <= 2\" max=2\nauto_fix -> check_gate\nsynth -> closeout_report when=\"steps.synth.data.verdict != 'MINOR_FIX' || visits.synth > 2\"\ncheck_gate ~> fix_check\nsynth ~> [auto_fix, closeout_report]\nsynth ~> [rev_arch, rev_contract, rev_reliability]\nauto_fix ~> [rev_arch, rev_contract, rev_reliability]\n",
+  "input": { "task": "Add bounded retry helper" },
+  "mockScript": {
+    "synth@1": {
+      "data": {
+        "verdict": "MINOR_FIX",
+        "summary": "Round 1: one clear minor fix needed before closeout.",
+        "actionable": [
+          {
+            "id": "F1",
+            "bucket": "actionable",
+            "severity": "suggestion",
+            "title": "Handle empty input list",
+            "detail": "Return early when items array is empty.",
+            "sources": ["rev_contract"]
+          }
+        ],
+        "tradeoffs": [],
+        "scopeRisks": [],
+        "noopNotes": []
+      }
+    }
+  },
+  "steps": [
+    {
+      "action": "start",
+      "expectStatus": "COMPLETED",
+      "expectCompletedSteps": ["implement", "check_gate", "auto_fix", "synth", "closeout_report"],
+      "expectNotExecutedSteps": ["fix_check"],
+      "expectVisitCount": { "implement": 1, "check_gate": 2, "auto_fix": 1, "synth": 2, "closeout_report": 1 },
+      "expectSynthVerdict": "PASS"
+    }
+  ]
+}

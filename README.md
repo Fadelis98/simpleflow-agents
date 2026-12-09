@@ -8,25 +8,25 @@
 
 ## Why SimpleFlow?
 
-Modern coding agents (`claude`, `codex`, `pi`) already run strong internal autonomy loops. **SimpleFlow wraps outside those sessions** to handle what a single session structurally cannot do on its own:
+Modern coding agents (`claude`, `codex`, `pi`, `antigravity`) already run strong internal autonomy loops. **SimpleFlow wraps outside those sessions** to handle what a single session structurally cannot do on its own:
 
-- **Cross-vendor & clean-room review**: hand off work to fresh, independent sessions across providers (`claude`, `codex`, `pi`) and lightweight decision APIs (`anthropic`, `openai`, `gemini`, `deepseek`).
+- **Cross-vendor & clean-room review**: hand off work to fresh, independent sessions across pure-CLI coding agent providers (`claude`, `codex`, `pi`, `antigravity`, plus deterministic `mock`)—including zero-tool (`access=none`) synthesis.
 - **Reusable engineering Lenses**: inject durable engineering heuristics (architecture boundaries, test value curation, fail-fast root causes, tradeoff-over-patching) at every stage handoff—and promote useful human gate notes into new reusable Lenses.
-- **Explicit data flow & access guardrails**: separate control edges (`->`) from read-only context edges (`~>`), enforce node-level `access=none|readonly|write` (`claude`/`codex` enforced via CLI/sandbox; `pi` readonly is best-effort/advisory), and prevent review creep with cumulative multi-round `gateHistory`.
+- **Explicit data flow & access guardrails**: separate control edges (`->`) from read-only context edges (`~>`), enforce node-level `access=none|readonly|write` (`codex` OS sandbox read-only; `claude`/`pi`/`antigravity` CLI tool/mode flags + best-effort readonly constraints), and prevent review creep with cumulative multi-round `gateHistory`.
 - **Dual interface (Headless CLI + Visual Studio)**: run headlessly from scripts or frontend coding agents (`SKILL.md`), or inspect live streams and triage Human Gates across multiple repositories in the local React Flow Studio.
 
 ```sf
 # Simplified example (see presets/flows/diff-review-gate.sf for the full 3-lens starter flow)
 flow diff-review-gate "Read-Only Multi-Lens Diff Review -> Gate"
 
-node rev_arch   agent readonly lenses=[abstraction-level-check, tradeoff-over-patching] "Review target changes for architectural defects."
-node rev_health agent readonly lenses=[long-term-health, test-value-curation]          "Review target changes for maintainability and test value."
-node synth      synthesize from=[rev_arch, rev_health]                                 "Deduplicate findings into actionable/tradeoffs/scopeRisks."
-node human_gate gate review=synth actions=[approve, re_review, abort]                  "Triage findings and decide next step."
+node rev_arch        agent readonly lenses=[abstraction-level-check, long-term-health] "Review target changes for architectural boundaries."
+node rev_reliability agent readonly lenses=[root-cause-and-fail-fast, test-value-curation] "Review target changes for reliability and test value."
+node synth           synthesize from=[rev_arch, rev_reliability] access=none "Deduplicate findings into actionable/tradeoffs/scopeRisks."
+node human_gate      gate review=synth actions=[approve, re_review, abort] "Triage findings and decide next step."
 
-[rev_arch, rev_health] -> synth -> human_gate
-human_gate -> [rev_arch, rev_health] when="steps.human_gate.action == 're_review'" max=2
-human_gate ~> [rev_arch, rev_health, synth]
+[rev_arch, rev_reliability] -> synth -> human_gate
+human_gate -> [rev_arch, rev_reliability] when="steps.human_gate.action == 're_review'" max=2
+human_gate ~> [rev_arch, rev_reliability, synth]
 ```
 
 ---
@@ -37,11 +37,11 @@ Supported platforms: **Linux** and **macOS** (Windows via **WSL**). Requires **N
 
 ### Option A: Prebuilt Release Archive (No `pnpm` or build step required)
 
-Download `simpleflow-v0.1.0.tar.gz` from [GitHub Releases](https://github.com/Fadelis98/simpleflow-agents/releases), extract it to a stable location (e.g. `~/.local/share/simpleflow`), and install shims:
+Download `simpleflow-v0.2.0.tar.gz` from [GitHub Releases](https://github.com/Fadelis98/simpleflow-agents/releases), extract it to a stable location (e.g. `~/.local/share/simpleflow`), and install shims:
 
 ```bash
-tar -xzf simpleflow-v0.1.0.tar.gz -C ~/.local/share/
-cd ~/.local/share/simpleflow-v0.1.0
+tar -xzf simpleflow-v0.2.0.tar.gz -C ~/.local/share/
+cd ~/.local/share/simpleflow-v0.2.0
 ./install.sh
 ```
 
@@ -76,10 +76,10 @@ simpleflow ui --open
 # Opens http://127.0.0.1:4310 (serves both the React Flow Studio and HTTP/SSE API)
 ```
 
-### 2. Connect Your Real Coding Agents (`claude` / `codex` / `pi`)
+### 2. Connect Your Real Coding Agents (`claude` / `codex` / `pi` / `antigravity`)
 
 ```bash
-# 1. Inspect detected CLIs, API key env vars, presets, and Studio build
+# 1. Inspect detected coding agent CLIs (claude/codex/pi/agy), presets, and Studio build
 simpleflow doctor
 
 # 2. Write global default config (~/.simpleflow/config.yaml) from detected providers
@@ -119,22 +119,29 @@ simpleflow skill install --target agents --project
 
 ### Starter & Exemplar Flows (`presets/flows/`)
 
-3 orthogonal primitives + 2 composite exemplars (inspect any source with `simpleflow export --flow <id>`):
+9 curated best-practice exemplars organized into **3 invocation tiers** (adapt `provider=` assignments and `check` commands to your local setup; inspect any source with `simpleflow export --flow <id>`):
 
-| Flow ID | Category & Access | Description |
-| :--- | :--- | :--- |
-| `diff-review-gate` | **Primitive A** (Read-only starter) | Audit an existing diff/PR: 3-lens parallel review -> deduplicated synthesis -> Human Gate (`approve` / `re_review` / `abort`) |
-| `investigate-decide-gate` | **Primitive B** (Read-only, cross-vendor) | Frame an unknown problem neutrally -> cross-vendor (`claude` + `codex`) multi-lens review via `frame ~>` -> Decision Gate |
-| `implement-review-gate` | **Primitive C** (Build & auto-converge) | Implement -> 3-lens review -> bounded auto-fix loop + `probe` check on `MINOR_FIX` -> Human Gate acceptance & revision |
-| `issue-to-delivery` | **Composite B + C** (Cross-vendor) | End-to-end Issue framing -> Scope Gate -> `mode=fork` write delivery -> cross-vendor post-review -> Closeout Gate |
-| `pr-convergence-fix` | **Composite A + Write-on-demand** | Cross-vendor PR convergence audit -> Triage Gate -> optional targeted residual fix + `probe` -> re-review |
+| Tier | Flow ID | Providers | Description |
+| :--- | :--- | :--- | :--- |
+| **Tier 1: Headless Review (`exit 0`)** | `pr-cross-vendor-review` | `antigravity + codex + claude` | 3-vendor clean-room PR review with intentional high-risk axis overlap -> zero-tool `synth` |
+| **Tier 1: Headless Review (`exit 0`)** | `pr-delta-reverify` | `codex + claude` | Fast strict delta re-verification auditing prior blocker closure + delta-only regressions -> `synth` |
+| **Tier 1: Headless Review (`exit 0`)** | `doc-design-review` | `antigravity + codex -> claude` | 2+1 cross-vendor review for RFCs, architecture drafts, specs, docs, skills, and workflows |
+| **Tier 1: Headless Review (`exit 0`)** | `headless-diff-review` | Default providers | Single-CLI & `mock`-ready 3-lens read-only review -> zero-tool `SynthesizeResult` (no gate, exits `0`) |
+| **Tier 2: Autonomous (`exit 0`)** | `autonomous-deliver-converge` | `antigravity + codex + claude` | Implement -> deterministic `check` fix loop -> 3-vendor review -> bounded auto-fix -> explicit non-silent closeout report |
+| **Tier 3: Human Gate (`exit 20`)** | `diff-review-gate` | Default providers | **Primitive A**: 3-lens parallel read-only diff review -> zero-tool synthesis -> Human Gate (`approve` / `re_review` / `abort`) |
+| **Tier 3: Human Gate (`exit 20`)** | `investigate-decide-gate` | `antigravity + codex + claude` | **Primitive B**: neutral `frame` -> 3-vendor multi-lens decision review via `frame ~>` -> Decision Gate |
+| **Tier 3: Human Gate (`exit 20`)** | `check-fix-review-gate` | Default providers | **Primitive C Flagship**: implement -> deterministic `check` fix loop -> 3-lens clean-room review -> Human Gate & delta revision |
+| **Tier 3: Human Gate (`exit 20`)** | `pr-convergence-fix` | `antigravity + codex + claude` | **Read-Only First + Write-on-Demand**: 3-vendor PR audit -> Triage Gate -> optional targeted residual fix -> re-review |
 
 ### Built-in Engineering Lenses (`presets/lenses/`)
 
-10 battle-tested generic Lenses are included out of the box (run `simpleflow list lenses` to inspect all):
-`abstraction-level-check`, `contract-drift-and-boundary-check`, `long-term-health`, `mechanism-over-prompt`, `merge-closure-audit`, `root-cause-and-fail-fast`, `signal-and-impact-calibration`, `spec-completeness-audit`, `test-value-curation`, `tradeoff-over-patching`.
+16 curated generic engineering Lenses in 4 groups (with English canonical prompts + `zh-CN` metadata; run `simpleflow list lenses` to inspect all):
+- **Architecture, Design & Boundaries (5)**: `abstraction-level-check`, `contract-drift-and-boundary-check`, `mechanism-over-prompt`, `long-term-health`, `premise-and-overfitting-check`
+- **Reliability, Verification & Evidence (5)**: `root-cause-and-fail-fast`, `spec-completeness-audit`, `test-value-curation`, `evidence-and-provenance-honesty`, `observable-verification-and-negative-control`
+- **Governance, Restraint & Convergence (4)**: `trust-boundary-and-restraint`, `merge-closure-audit`, `delta-closure-discipline`, `rollout-cutover-and-reversibility`
+- **Synthesis & Decision Triage (2)**: `tradeoff-over-patching`, `signal-and-impact-calibration`
 
-Assets resolve in 3 tiers (**presets < `~/.simpleflow` global < `<repo>/.simpleflow` project**), so you can customize providers, flows, and lenses globally or per repository.
+Assets resolve in 3 tiers (**presets < `~/.simpleflow` global < `<repo>/.simpleflow` project**), including optional lightweight directory packs (`packs/<pack-name>/{flows,lenses,resources}/`, filterable via `simpleflow list --pack <name>` and checked via `simpleflow lint --all`). SimpleFlow graphs compose 4 orthogonal node kinds: `agent`, `synthesize`, `check`, and `gate`.
 
 ---
 
@@ -142,7 +149,7 @@ Assets resolve in 3 tiers (**presets < `~/.simpleflow` global < `<repo>/.simplef
 
 - **User Guides**
   - [Getting Started Guide](docs/guides/getting-started.md) — Install, configure providers, run your first review, triage gates, and manage multi-project workspaces
-  - [`.sf` Workflow DSL Reference](docs/guides/sf-dsl.md) — Nodes, `->` vs `~>` edges, `access` levels, session modes, lenses, and templating
+  - [`.sf` Workflow DSL Reference](docs/guides/sf-dsl.md) — Nodes (`agent`/`synthesize`/`check`/`gate`), `->` vs `~>` edges, `access` levels, session modes, lenses, and templating
   - [Frontend Agent Skill](skills/simpleflow-orchestrator/SKILL.md) — Closed-loop SOP for agent-driven orchestration
 - **Architecture & Governance**
   - [Contributing Guide](CONTRIBUTING.md) — Dev environment, architecture linter, and unified verification gate

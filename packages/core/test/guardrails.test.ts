@@ -2,12 +2,25 @@ import assert from "node:assert/strict";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import test from "node:test";
+import test, { after, before } from "node:test";
 import { CliProviderConfigSchema } from "../src/contracts/index.js";
 import { parseFlowScript, validateFlowGraph } from "../src/dsl/index.js";
 import { SimpleFlowRunner } from "../src/engine/index.js";
 import { ProviderRegistry, type DriverInvokeRequest, type ProviderDriver } from "../src/providers/index.js";
 import { buildLiveRunStatus, RunStore } from "../src/store/index.js";
+
+let prevHome: string | undefined;
+let testHome: string;
+before(() => {
+  prevHome = process.env.SIMPLEFLOW_HOME;
+  testHome = mkdtempSync(join(tmpdir(), "sf-test-home-"));
+  process.env.SIMPLEFLOW_HOME = testHome;
+});
+after(() => {
+  if (prevHome === undefined) delete process.env.SIMPLEFLOW_HOME;
+  else process.env.SIMPLEFLOW_HOME = prevHome;
+  rmSync(testHome, { recursive: true, force: true });
+});
 
 test("validator: rejects dangling mode=fork and non-loop mode=resume without from=", () => {
   const badFork = parseFlowScript(`flow bad-fork
@@ -94,7 +107,7 @@ decide ~> [frame, synth]
 
     const frameStep = plan.steps.find((s) => s.id === "frame");
     assert.equal(frameStep?.effectiveProvider, "claude");
-    assert.match(frameStep?.accessEffect ?? "", /Read,Glob,Grep only \(no Bash\/MCP\)/);
+    assert.match(frameStep?.accessEffect ?? "", /Read,Glob,Grep,Bash \(strict MCP, best-effort readonly\)/);
     assert.deepEqual(frameStep?.contextInputs, ["decide"]);
     assert.deepEqual(frameStep?.inputRefs, ["task", "baseline"]);
 

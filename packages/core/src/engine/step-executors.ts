@@ -26,6 +26,7 @@ import {
   peekGateContextForNode,
   resolveLenses,
   resolveSessionSource,
+  verifyDriverResult,
 } from "./step-helpers.js";
 
 export interface RunnerContext {
@@ -63,7 +64,7 @@ export interface RetryStepOverride {
 const DEFAULT_RESUME_CONTINUATION_PROMPT =
   "Your previous execution for this step was interrupted before completion. Resume from where you left off in this session and complete the final output requested in your original instructions.";
 
-export async function executeAgentOrProbe(
+export async function executeAgent(
   node: FlowNode,
   state: RunState,
   ctx: RunnerContext,
@@ -74,17 +75,13 @@ export async function executeAgentOrProbe(
   const override = state.stepOverrides?.[node.id];
   const providerId = resolveCodingProvider(override?.provider ?? node.provider, ctx, state);
   const driver = ctx.registry.get(providerId);
-  const exprCtx = buildExprContext(state);
-  let sessionMode = node.session_mode ?? (node.kind === "probe" ? "resume" : "fresh");
-  const effectiveAccess = resolveEffectiveAccess(node, override) ?? (node.kind === "probe" ? "readonly" : "write");
+  const exprCtx = buildExprContext(state, ctx.flow);
+  let sessionMode = node.session_mode ?? "fresh";
+  const effectiveAccess = resolveEffectiveAccess(node, override) ?? "write";
   const readonly = effectiveAccess !== "write";
-  const allowNoop = node.kind === "probe" ? (node.allow_noop ?? true) : false;
   driver.validateAccess?.(effectiveAccess);
-
   const resolvedSource = resolveSessionSource(node.session_from, state.steps);
-  let sessionId = resolvedSource.sessionId;
-  let resumeSummary = resolvedSource.resumeSummary;
-
+  let { sessionId, resumeSummary } = resolvedSource;
   if (!sessionId && sessionMode === "resume" && iter > 1) {
     const priorSelf = state.steps[node.id];
     if (priorSelf?.sessionId) {
@@ -133,7 +130,6 @@ export async function executeAgentOrProbe(
         lenses: [],
         access: effectiveAccess,
         readonly,
-        allowNoop,
         inject: [state.inject, node.inject, override?.inject].filter(Boolean).join("\n\n") || undefined,
         outputSchema: node.output_schema,
         extraConstraints,
@@ -144,7 +140,6 @@ export async function executeAgentOrProbe(
         lenses,
         access: effectiveAccess,
         readonly,
-        allowNoop,
         inject: [state.inject, node.inject, override?.inject].filter(Boolean).join("\n\n") || undefined,
         contextInputsText,
         humanNote: gateCtx.decision?.humanNote,
@@ -170,6 +165,7 @@ export async function executeAgentOrProbe(
   const gitBefore = readonly ? await captureGitWorkspaceState(ctx.cwd) : null;
 
   let result;
+  let structuredData: unknown;
   try {
     result = await driver.invoke({
       providerId,
@@ -183,7 +179,6 @@ export async function executeAgentOrProbe(
       resumeSummary,
       access: effectiveAccess,
       readonly,
-      allowNoop: node.kind === "probe" ? allowNoop : undefined,
       model: node.model,
       outputSchema: node.output_schema,
       timeoutMs: ctx.timeoutOverrideMs ?? node.timeout_ms,
@@ -204,15 +199,21 @@ export async function executeAgentOrProbe(
         });
       },
     });
+    capturedSessionId = result.sessionId ?? capturedSessionId;
+    await verifyDriverResult(node, providerId, result.text, readonly, gitBefore, ctx.cwd);
 
-    if (readonly && gitBefore?.status === "ok") {
-      const gitAfter = await captureGitWorkspaceState(ctx.cwd);
-      if (gitAfter.status === "ok" && gitAfter.snapshot !== gitBefore.snapshot) {
-        throw new Error(`Readonly guard violated on node '${node.id}': workspace dirty state changed.`);
-      }
-      if (gitAfter.status === "error") {
-        throw new Error(`Readonly guard failed to inspect git state on node '${node.id}': ${gitAfter.message}`);
-      }
+    structuredData = result.data;
+    if (node.output_schema) {
+      structuredData = await extractStructuredOutput({
+        rawText: result.text,
+        preParsed: result.data,
+        schemaRef: node.output_schema,
+        registry: ctx.registry,
+        decisionProviderId: resolveDecisionProvider(undefined, ctx, state),
+        cwd: ctx.cwd,
+        stepId: node.id,
+        mockScript: ctx.mockScript,
+      });
     }
   } catch (err) {
     const failedAt = new Date().toISOString();
@@ -224,8 +225,11 @@ export async function executeAgentOrProbe(
       status: "FAILED",
       iteration: iter,
       provider: providerId,
+      model: node.model,
+      lenses: lenses.map((l) => l.id),
       sessionId: capturedSessionId,
       sessionMode,
+      ...(result?.text?.trim() ? { outputText: result.text } : {}),
       error: message,
       startedAt,
       completedAt: failedAt,
@@ -245,31 +249,21 @@ export async function executeAgentOrProbe(
     throw err;
   }
 
-  let structuredData = result.data;
-  if (node.output_schema) {
-    structuredData = await extractStructuredOutput({
-      rawText: result.text,
-      preParsed: result.data,
-      schemaRef: node.output_schema,
-      registry: ctx.registry,
-      decisionProviderId: resolveDecisionProvider(undefined, ctx, state),
-      cwd: ctx.cwd,
-      stepId: node.id,
-      mockScript: ctx.mockScript,
-    });
-  }
-
   const completedAt = new Date().toISOString();
+  const artifactKey = `${node.id}-iter${iter}`;
+  const artifactPath = ctx.store.stepOutputPath(state.runId, artifactKey);
   const record: StepRecord = {
     id: node.id,
     type: node.kind,
     status: "COMPLETED",
     iteration: iter,
     provider: providerId,
+    model: node.model,
+    lenses: lenses.map((l) => l.id),
+    artifactPath,
     sessionId: result.sessionId,
     sessionMode,
     degradedFromFork: result.degradedFromFork,
-    noop: result.noop,
     outputText: result.text,
     data: structuredData,
     startedAt,
@@ -279,7 +273,7 @@ export async function executeAgentOrProbe(
 
   state.steps[node.id] = record;
   markGateContextDelivered(node.id, gateCtx.gateId, gateCtx.iteration, state);
-  ctx.store.writeStepArtifact(state.runId, `${node.id}-iter${iter}`, result.text, record);
+  ctx.store.writeStepArtifact(state.runId, artifactKey, result.text, record);
   emitRunEvent(ctx, state.runId, {
     type: "step.completed",
     ts: completedAt,
@@ -288,21 +282,16 @@ export async function executeAgentOrProbe(
     iteration: iter,
     sessionId: result.sessionId,
     degradedFromFork: result.degradedFromFork,
-    noop: result.noop,
     durationMs: result.durationMs,
   });
 }
 
-export async function executeSynthesize(
-  node: FlowNode,
-  state: RunState,
-  ctx: RunnerContext
-): Promise<void> {
+export async function executeSynthesize(node: FlowNode, state: RunState, ctx: RunnerContext): Promise<void> {
   const iter = state.cursor.nodeVisitCounts[node.id] ?? 1;
   const override = state.stepOverrides?.[node.id];
   const providerId = resolveDecisionProvider(override?.provider ?? node.provider, ctx, state);
   const driver = ctx.registry.get(providerId);
-  const exprCtx = buildExprContext(state);
+  const exprCtx = buildExprContext(state, ctx.flow);
   const gateCtx = peekGateContextForNode(node.id, state, ctx.flow);
   const lenses = resolveLenses(
     ctx.lensMap,
@@ -378,6 +367,7 @@ export async function executeSynthesize(
   const gitBefore = readonly ? await captureGitWorkspaceState(ctx.cwd) : null;
 
   let res;
+  let structured: unknown;
   try {
     res = await driver.invoke({
       providerId,
@@ -409,16 +399,19 @@ export async function executeSynthesize(
         });
       },
     });
+    capturedSessionId = res.sessionId ?? capturedSessionId;
+    await verifyDriverResult(node, providerId, res.text, readonly, gitBefore, ctx.cwd);
 
-    if (readonly && gitBefore?.status === "ok") {
-      const gitAfter = await captureGitWorkspaceState(ctx.cwd);
-      if (gitAfter.status === "ok" && gitAfter.snapshot !== gitBefore.snapshot) {
-        throw new Error(`Readonly guard violated on node '${node.id}': workspace dirty state changed.`);
-      }
-      if (gitAfter.status === "error") {
-        throw new Error(`Readonly guard failed to inspect git state on node '${node.id}': ${gitAfter.message}`);
-      }
-    }
+    structured = await extractStructuredOutput({
+      rawText: res.text,
+      preParsed: res.data,
+      schemaRef: outputSchema,
+      registry: ctx.registry,
+      decisionProviderId: providerId,
+      cwd: ctx.cwd,
+      stepId: node.id,
+      mockScript: ctx.mockScript,
+    });
   } catch (err) {
     const failedAt = new Date().toISOString();
     const message = err instanceof Error ? err.message : String(err);
@@ -429,8 +422,11 @@ export async function executeSynthesize(
       status: "FAILED",
       iteration: iter,
       provider: providerId,
+      model: node.model,
+      lenses: lenses.map((l) => l.id),
       sessionId: capturedSessionId,
       sessionMode: "fresh",
+      ...(res?.text?.trim() ? { outputText: res.text } : {}),
       error: message,
       startedAt,
       completedAt: failedAt,
@@ -450,24 +446,18 @@ export async function executeSynthesize(
     throw err;
   }
 
-  const structured = await extractStructuredOutput({
-    rawText: res.text,
-    preParsed: res.data,
-    schemaRef: outputSchema,
-    registry: ctx.registry,
-    decisionProviderId: providerId,
-    cwd: ctx.cwd,
-    stepId: node.id,
-    mockScript: ctx.mockScript,
-  });
-
   const completedAt = new Date().toISOString();
+  const artifactKey = `${node.id}-iter${iter}`;
+  const artifactPath = ctx.store.stepOutputPath(state.runId, artifactKey);
   const record: StepRecord = {
     id: node.id,
     type: "synthesize",
     status: "COMPLETED",
     iteration: iter,
     provider: providerId,
+    model: node.model,
+    lenses: lenses.map((l) => l.id),
+    artifactPath,
     sessionMode: "fresh",
     outputText: res.text,
     data: structured,
@@ -478,7 +468,7 @@ export async function executeSynthesize(
 
   state.steps[node.id] = record;
   markGateContextDelivered(node.id, gateCtx.gateId, gateCtx.iteration, state);
-  ctx.store.writeStepArtifact(state.runId, `${node.id}-iter${iter}`, res.text, record);
+  ctx.store.writeStepArtifact(state.runId, artifactKey, res.text, record);
   emitRunEvent(ctx, state.runId, {
     type: "step.completed",
     ts: completedAt,

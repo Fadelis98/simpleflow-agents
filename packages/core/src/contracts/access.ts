@@ -15,19 +15,23 @@ export function defaultAccessForKind(kind: FlowNodeKind): NodeAccess | undefined
   switch (kind) {
     case "agent":
       return "write";
-    case "probe":
-      return "readonly";
     case "synthesize":
       return "none";
     case "gate":
+    case "check":
       return undefined;
   }
 }
 
+export function isLlmNode(node: { kind: FlowNodeKind }): boolean {
+  return node.kind === "agent" || node.kind === "synthesize";
+}
+
 export function validateNodeAccessConflict(node: AccessConfigurableNode): string | undefined {
-  if (node.kind === "gate") {
+  if (!isLlmNode(node)) {
     if (node.access !== undefined) {
-      return `Gate node '${node.id}' cannot declare access='${node.access}'.`;
+      const label = node.kind === "gate" ? "Gate" : "Check";
+      return `${label} node '${node.id}' cannot declare access='${node.access}'.`;
     }
     return undefined;
   }
@@ -46,7 +50,7 @@ export function resolveEffectiveAccess(
   node: AccessConfigurableNode,
   override?: { access?: NodeAccess }
 ): NodeAccess | undefined {
-  if (node.kind === "gate") return undefined;
+  if (!isLlmNode(node)) return undefined;
   const conflict = validateNodeAccessConflict(node);
   if (conflict) {
     throw new Error(conflict);

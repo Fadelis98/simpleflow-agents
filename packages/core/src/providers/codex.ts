@@ -4,8 +4,11 @@ import {
   emitAssistantStream,
   extractJsonFromText,
   extractSessionIdFromLine,
+  formatCliExitError,
+  resolveStructuredCliText,
   scanCliFlagTokens,
   spawnStreamingCli,
+  type CliFlagToken,
 } from "./base.js";
 import type {
   DriverCapabilities,
@@ -43,6 +46,20 @@ function parseCodexJsonl(stdout: string): { sessionId?: string; text: string; ev
   return { sessionId, text: textParts.join("\n").trim(), events };
 }
 
+function hasExplicitCodexApprovalPolicy(tokens: CliFlagToken[]): boolean {
+  return tokens.some(
+    (t) =>
+      t.flag === "--ask-for-approval" ||
+      t.flag === "-a" ||
+      t.flag === "--full-auto" ||
+      t.flag === "--dangerously-bypass-approvals-and-sandbox" ||
+      t.flag === "--yolo" ||
+      ((t.flag === "-c" || t.flag === "--config") &&
+        typeof t.value === "string" &&
+        /^\s*approval_policy\s*=/.test(t.value))
+  );
+}
+
 function resolveCodexAccessArgs(
   providerId: string,
   access: NodeAccess,
@@ -51,7 +68,7 @@ function resolveCodexAccessArgs(
 ): { accessArgs: string[]; effectiveExtraArgs: string[] } {
   if (access === "none") {
     throw new Error(
-      `Provider '${providerId}' (codex) does not support access='none' (Codex CLI has no zero-tool mode). Set access=readonly on the node or use a zero-tool provider (e.g. claude or an API provider).`
+      `Provider '${providerId}' (codex) does not support access='none' (Codex CLI has no zero-tool mode). Set access=readonly on the node or use a zero-tool provider (e.g. claude, pi, or antigravity).`
     );
   }
 
@@ -76,8 +93,15 @@ function resolveCodexAccessArgs(
         `Provider '${providerId}' (codex) extraArgs contains '${conflictingSandbox.raw}', conflicting with access='readonly'.`
       );
     }
+    const accessArgs: string[] = [];
+    if (sandboxTokens.length === 0) {
+      accessArgs.push("-s", "read-only");
+    }
+    if (!hasExplicitCodexApprovalPolicy(tokens)) {
+      accessArgs.push("-c", 'approval_policy="never"');
+    }
     return {
-      accessArgs: sandboxTokens.length > 0 ? [] : ["-s", "read-only"],
+      accessArgs,
       effectiveExtraArgs: [...extraArgs],
     };
   }
@@ -93,8 +117,16 @@ function resolveCodexAccessArgs(
       t.flag === "--yolo"
   );
 
+  const accessArgs: string[] = [];
+  if (!hasExplicitSandbox) {
+    accessArgs.push("-s", "workspace-write");
+  }
+  if (!hasExplicitCodexApprovalPolicy(mergedTokens)) {
+    accessArgs.push("-c", 'approval_policy="never"');
+  }
+
   return {
-    accessArgs: hasExplicitSandbox ? [] : ["-s", "workspace-write"],
+    accessArgs,
     effectiveExtraArgs,
   };
 }
@@ -169,11 +201,25 @@ export class CodexCliDriver implements ProviderDriver {
     });
 
     if (res.exitCode !== 0) {
-      throw new Error(`Codex CLI exited with code ${res.exitCode}: ${res.stderr.trim() || res.stdout.trim()}`);
+      throw new Error(
+        formatCliExitError({
+          providerKind: "codex",
+          providerLabel: "Codex",
+          exitCode: res.exitCode,
+          stdout: res.stdout,
+          stderr: res.stderr,
+        })
+      );
     }
 
     const parsed = parseCodexJsonl(res.stdout);
-    const text = parsed.text || res.stdout.trim();
+    const text = resolveStructuredCliText({
+      providerLabel: "Codex",
+      parsedText: parsed.text,
+      eventsCount: parsed.events.length,
+      stdout: res.stdout,
+      stderr: res.stderr,
+    });
     emitAssistantStream(req.onStream, text);
 
     return {
@@ -182,7 +228,6 @@ export class CodexCliDriver implements ProviderDriver {
       data: req.outputSchema ? extractJsonFromText(text) : undefined,
       sessionId: parsed.sessionId,
       degradedFromFork: degradedFromFork || undefined,
-      noop: req.stepType === "probe" ? text.trimStart().startsWith("NO_OP") : undefined,
       durationMs: res.durationMs,
       rawEvents: parsed.events,
     };

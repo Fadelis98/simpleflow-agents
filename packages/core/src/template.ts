@@ -24,7 +24,6 @@ export interface AssemblePromptParams {
   lenses: Lens[];
   access?: NodeAccess;
   readonly?: boolean;
-  allowNoop?: boolean;
   inject?: string;
   contextInputsText?: string;
   humanNote?: string;
@@ -89,11 +88,6 @@ export function assemblePrompt(params: AssemblePromptParams): string {
   } else if (params.access === "readonly" || (params.access === undefined && params.readonly)) {
     constraints.push(
       "READONLY MODE: Inspect and analyze only. Do NOT modify workspace files or run mutating commands."
-    );
-  }
-  if (params.allowNoop) {
-    constraints.push(
-      "NO_OP ALLOWED: If the current state is already sound, respond starting with `NO_OP:` and do not invent nitpicks."
     );
   }
   for (const extra of params.extraConstraints ?? []) {

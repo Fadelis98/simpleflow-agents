@@ -1,15 +1,16 @@
 id: long-term-health
-name: Long-Term Code Health Review
+name: Long-Term Code Health & Structural Simplicity
 tags:
   - review
   - maintainability
-description: Evaluate net impact on maintainability, operational debuggability, and architectural complexity over the next several months.
+description: Balance guarding against runtime fragility and management overhead against investing in necessary structural simplifications, while preserving operational debuggability.
 i18n:
   zh-CN:
-    name: 长期代码健康度审视
-    description: 从未来数月持续演进与多人协作视角评估该改动对系统可维护性与复杂度的净影响。
+    name: 长期代码健康度与结构简化权衡
+    description: 双向权衡改动对长期健康度的净影响：既警惕引入隐性全局状态与脆弱维护负担，也支持能消除长期偶然复杂度的必要结构简化，并保障可观测性与易排障性。
 prompt: |
   Evaluate this change from the perspective of a senior engineer maintaining the repository six months from now:
-  1. Does it introduce hidden global state, untestable side effects, or temporary flags that will be painful to remove?
-  2. Are newly added config options, state machine branches, and dependencies genuinely necessary, or premature over-engineering?
-  3. Are naming, error messages, and runtime observability clear enough for painless debugging?
+  1. Runtime fragility & management overhead: Does it introduce manual pre-registration, hidden global state, silent implicit dependencies, or temporary flags where failures become unexplainable or unrecoverable?
+  2. Necessary structural simplification vs minimal-diff dogma: Weigh short-term broader touches that unify schemas/models or eliminate long-term accidental complexity on their net value—do NOT dogmatically reject worthwhile structural simplifications just to minimize diff size.
+  3. Operational debuggability: Are naming, error diagnostics, and runtime observability clear enough for painless debugging without digging through internal source code?
+  If long-term maintainability, structural simplicity, and operational debuggability are sound, explicitly state that no changes are needed and avoid inventing nitpicks.

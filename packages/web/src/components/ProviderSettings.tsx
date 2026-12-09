@@ -13,11 +13,6 @@ export function ProviderSettings({ config, providers, onSaveConfig }: ProviderSe
   const { m } = useI18n();
   const [defaultCoding, setDefaultCoding] = useState(config.defaultCodingProvider);
   const [defaultDecision, setDefaultDecision] = useState(config.defaultDecisionProvider);
-  const [customId, setCustomId] = useState("deepseek-custom");
-  const [customKind, setCustomKind] = useState<"openai" | "anthropic" | "gemini">("openai");
-  const [customBaseUrl, setCustomBaseUrl] = useState("https://api.deepseek.com/v1");
-  const [customModel, setCustomModel] = useState("deepseek-chat");
-  const [customKeyEnv, setCustomKeyEnv] = useState("DEEPSEEK_API_KEY");
   const [busy, setBusy] = useState(false);
 
   const saveDefaults = async (e: React.FormEvent) => {
@@ -28,31 +23,6 @@ export function ProviderSettings({ config, providers, onSaveConfig }: ProviderSe
         ...config,
         defaultCodingProvider: defaultCoding,
         defaultDecisionProvider: defaultDecision,
-      });
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  const addApiProvider = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setBusy(true);
-    try {
-      await onSaveConfig({
-        ...config,
-        defaultCodingProvider: defaultCoding,
-        defaultDecisionProvider: defaultDecision,
-        providers: {
-          ...config.providers,
-          [customId.trim()]: {
-            tier: "api",
-            kind: customKind,
-            baseUrl: customBaseUrl.trim() || undefined,
-            apiKeyEnv: customKeyEnv.trim() || undefined,
-            model: customModel.trim(),
-            timeoutMs: 60_000,
-          },
-        },
       });
     } finally {
       setBusy(false);
@@ -128,44 +98,6 @@ export function ProviderSettings({ config, providers, onSaveConfig }: ProviderSe
             ))}
           </div>
         </div>
-
-        <form className="card" onSubmit={addApiProvider} style={{ display: "flex", flexDirection: "column", gap: 14 }}>
-          <h3 style={{ margin: 0 }}>{m.providers.addApiTitle}</h3>
-          <div className="grid-2">
-            <label>
-              {m.providers.providerId}
-              <input value={customId} onChange={(e) => setCustomId(e.target.value)} required />
-            </label>
-            <label>
-              {m.providers.protocol}
-              <select
-                value={customKind}
-                onChange={(e) => setCustomKind(e.target.value as "openai" | "anthropic" | "gemini")}
-              >
-                <option value="openai">OpenAI Compatible (DeepSeek / OpenAI / Ollama)</option>
-                <option value="anthropic">Anthropic Messages</option>
-                <option value="gemini">Gemini REST</option>
-              </select>
-            </label>
-            <label>
-              {m.providers.baseUrl}
-              <input value={customBaseUrl} onChange={(e) => setCustomBaseUrl(e.target.value)} />
-            </label>
-            <label>
-              {m.providers.modelName}
-              <input value={customModel} onChange={(e) => setCustomModel(e.target.value)} required />
-            </label>
-            <label>
-              {m.providers.apiKeyEnv}
-              <input value={customKeyEnv} onChange={(e) => setCustomKeyEnv(e.target.value)} />
-            </label>
-          </div>
-          <div style={{ display: "flex", justifyContent: "flex-end" }}>
-            <button className="btn btn-secondary btn-sm" type="submit" disabled={busy}>
-              {m.providers.registerBtn}
-            </button>
-          </div>
-        </form>
       </div>
     </div>
   );

@@ -3,7 +3,8 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 export class HttpError extends Error {
   constructor(
     readonly status: number,
-    message: string
+    message: string,
+    readonly code?: string
   ) {
     super(message);
     this.name = "HttpError";
@@ -29,8 +30,8 @@ export function sendJson(res: ServerResponse, status: number, payload: unknown):
   res.end(body);
 }
 
-export function sendError(res: ServerResponse, status: number, message: string): void {
-  sendJson(res, status, { ok: false, error: message });
+export function sendError(res: ServerResponse, status: number, message: string, code?: string): void {
+  sendJson(res, status, { ok: false, error: message, ...(code ? { code } : {}) });
 }
 
 export async function readJsonBody(req: IncomingMessage, maxBytes = 1024 * 1024): Promise<unknown> {

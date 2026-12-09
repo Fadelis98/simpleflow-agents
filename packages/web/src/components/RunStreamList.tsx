@@ -173,9 +173,13 @@ export function RunStreamList({
                         {item.visitCount !== undefined && item.visitCount > 1 && (
                           <span className="sf-node-tag">×{item.visitCount}</span>
                         )}
-                        {item.rec?.noop && (
-                          <span className="badge badge-PASS" style={{ fontSize: "0.66rem" }}>
-                            {m.run.noopResult}
+                        {(item.kind === "check" || item.rec?.ok !== undefined) && item.rec?.ok !== undefined && (
+                          <span
+                            className={`badge ${item.rec.ok ? "badge-PASS" : "badge-FAILED"}`}
+                            style={{ fontSize: "0.66rem" }}
+                          >
+                            {item.rec.ok ? m.run.checkPass : m.run.checkFail}
+                            {item.rec.exitCode !== undefined ? ` (${m.run.exitCode} ${item.rec.exitCode})` : ""}
                           </span>
                         )}
                         {item.rec?.durationMs !== undefined && (

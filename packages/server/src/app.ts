@@ -1,6 +1,12 @@
 import { createServer, type Server } from "node:http";
 import { resolve } from "node:path";
-import { formatHttpOrigin, isLoopbackHost, resolveWebDistDir } from "@simpleflow/core";
+import {
+  formatHttpOrigin,
+  isLoopbackHost,
+  LegacyFlowSnapshotError,
+  resolveWebDistDir,
+  RunStateCorruptError,
+} from "@simpleflow/core";
 import { RunEventBus } from "./event-bus.js";
 import { applyCors, HttpError, sendError } from "./http-utils.js";
 import { handleAssetRoute } from "./routes/assets.js";
@@ -97,7 +103,15 @@ export function createSimpleFlowServer(opts: SimpleFlowServerOptions): SimpleFlo
       sendError(res, 404, `Not found: ${pathname}`);
     } catch (err) {
       if (err instanceof HttpError) {
-        sendError(res, err.status, err.message);
+        sendError(res, err.status, err.message, err.code);
+        return;
+      }
+      if (err instanceof LegacyFlowSnapshotError) {
+        sendError(res, 422, err.message, err.code);
+        return;
+      }
+      if (err instanceof RunStateCorruptError) {
+        sendError(res, 500, err.message, err.code);
         return;
       }
       sendError(res, 500, err instanceof Error ? err.message : String(err));

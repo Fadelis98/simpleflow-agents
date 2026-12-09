@@ -1,0 +1,83 @@
+# Tier 2 — Headless Autonomous Delivery & Convergence (No Human Gate, Exits 0)
+# Best-practice exemplar combining ADR 0008 deterministic `check` + 3-vendor clean-room review + bounded auto-fix
+# + explicit non-silent closeout report.
+# Adapt to your environment:
+#   1. Replace `check_gate` placeholder `cmd` with your project's real test/lint command.
+#   2. Replace `provider=antigravity` with `claude` if `agy` is unavailable (`simpleflow doctor`).
+
+flow autonomous-deliver-converge "Autonomous Implement -> Check -> 3-Vendor Review -> Converge"
+desc "Tier 2 autonomous convergence: implement -> deterministic check/fix loop -> 3-vendor review -> bounded auto-fix -> explicit closeout report (no gate, exits 0)."
+max_steps 45
+concurrency 4
+
+node implement agent name="Initial Implement" provider=claude mode=fresh lenses=[abstraction-level-check, long-term-health] """
+Implement the requested engineering change cleanly in the target workspace with focused tests and minimal accidental complexity:
+{{input.task}}
+"""
+
+node check_gate check name="Deterministic Check" cmd=["node", "-e", "console.log(JSON.stringify({ ok: true, summary: 'Replace with your project test/lint command' }))"] timeout=120000
+
+node fix_check agent name="Fix Check Failures" provider=claude mode=resume from=[fix_check, implement] lenses=[root-cause-and-fail-fast] """
+Fix the deterministic check failures reported by `check_gate` at their root cause without expanding scope.
+Task: {{input.task}}
+"""
+
+node rev_arch agent name="Architecture & Boundary Review (Antigravity)" provider=antigravity readonly lenses=[abstraction-level-check, long-term-health, mechanism-over-prompt, contract-drift-and-boundary-check] """
+Perform a read-only architectural, structural-simplicity, and mechanism review of the verified implementation (`git diff` and modified files).
+Focus on module boundaries, mechanism-over-prompt gaps, long-term health tradeoffs, and external contract boundaries.
+When prior `synth` or `auto_fix` context is present, switch to strict incremental closure mode: verify closure of prior blockers and check ONLY the delta diff for P0/P1 regressions; do NOT roam the repository to invent new suggestions.
+Task context: {{input.task}}
+"""
+
+node rev_contract agent name="Contract & Spec Falsification (Codex)" provider=codex readonly lenses=[contract-drift-and-boundary-check, spec-completeness-audit, root-cause-and-fail-fast, observable-verification-and-negative-control] """
+Perform a read-only contract and spec falsification audit anchored strictly to `git diff` and directly affected interfaces/call sites.
+Do NOT roam unrelated files. Focus on protocol/schema drift, Mock-vs-Real parity, missed failure/recovery paths, observable verification/negative controls, and fail-fast gaps.
+When prior `synth` or `auto_fix` context is present, switch to strict incremental closure mode: verify closure of prior blockers and check ONLY the delta diff for P0/P1 regressions; do NOT roam the repository to invent new suggestions.
+Task context: {{input.task}}
+"""
+
+node rev_reliability agent name="Reliability, Evidence & Closure Review (Claude)" provider=claude readonly lenses=[root-cause-and-fail-fast, evidence-and-provenance-honesty, test-value-curation, merge-closure-audit] """
+Perform a read-only reliability, evidence-honesty, test-value, and merge-closure review of the verified implementation.
+Verify claim-vs-reality parity, root-cause error handling, high-signal tests, and synchronized docs/specs/scripts.
+When prior `synth` or `auto_fix` context is present, switch to strict incremental closure mode: verify closure of prior blockers and check ONLY the delta diff for P0/P1 regressions; do NOT roam the repository to invent new suggestions.
+Task context: {{input.task}}
+"""
+
+node synth synthesize name="Synthesize Findings" provider=claude from=[rev_arch, rev_contract, rev_reliability] access=none lenses=[tradeoff-over-patching, signal-and-impact-calibration, trust-boundary-and-restraint] """
+Merge the three independent cross-vendor reviews into deduplicated SynthesizeResult buckets:
+`actionable` (zero `nit`), `tradeoffs` (always fill `conflictSummary` on disagreements), `scopeRisks`, and `noopNotes`.
+Include `evidence_basis` and self-contained scenario explanations.
+Use verdict='MINOR_FIX' ONLY when actionable defects are objective and unambiguous without human tradeoffs.
+"""
+
+node auto_fix agent name="Bounded Auto-Fix" provider=claude mode=resume from=[auto_fix, fix_check, implement] lenses=[delta-closure-discipline, root-cause-and-fail-fast] """
+Address ONLY the objective actionable findings in the synthesized review at their root cause.
+Do NOT expand scope, resolve human tradeoffs on your own, or introduce unrelated refactors.
+Task: {{input.task}}
+"""
+
+node closeout_report agent name="Explicit Closeout Report" provider=claude readonly mode=fresh lenses=[evidence-and-provenance-honesty] """
+Inspect the final synthesized review and produce an explicit, non-silent closeout status report without editing files.
+Start with an explicit status banner matching the exact outcome:
+- `CERTIFIED (PASS)`: zero open blockers/suggestions and checks passed
+- `NEEDS_HUMAN_TRADEOFF`: explicit architectural/product tradeoffs require a human owner decision
+- `MAJOR_REWORK / BLOCKED`: structural defects or blocked prerequisites cannot be auto-fixed safely
+- `UNCONVERGED`: the bounded auto-fix loop reached its visit cap with open actionable items remaining
+Summarize verified evidence, any remaining actionable items or tradeoffs (self-contained), and concrete next actions for the caller.
+Task: {{input.task}}
+"""
+
+implement -> check_gate
+check_gate -> fix_check when="!steps.check_gate.ok" max=3 label="Fix Check"
+fix_check -> check_gate
+check_gate -> [rev_arch, rev_contract, rev_reliability] when="steps.check_gate.ok" label="Check Passed"
+[rev_arch, rev_contract, rev_reliability] -> synth
+
+synth -> auto_fix when="steps.synth.data.verdict == 'MINOR_FIX' && visits.synth <= 2" max=2 label="Auto-fix Minor"
+auto_fix -> check_gate
+synth -> closeout_report when="steps.synth.data.verdict != 'MINOR_FIX' || visits.synth > 2" label="Closeout"
+
+check_gate ~> fix_check label="Check Failure Output"
+synth ~> [auto_fix, closeout_report] label="Synthesized Review"
+synth ~> [rev_arch, rev_contract, rev_reliability] label="Prior Synthesized Review"
+auto_fix ~> [rev_arch, rev_contract, rev_reliability] label="Auto-Fix Summary"

@@ -5,8 +5,12 @@ interface ScriptEditorPaneProps {
   script: string;
   parseError: string | null;
   readOnly?: boolean;
+  canAutoGroup?: boolean;
+  hasGroups?: boolean;
   onChangeScript?: (next: string) => void;
   onFormat?: () => void;
+  onFormatGroup?: () => void;
+  onFormatUngroup?: () => void;
   onExportPortable?: () => Promise<string>;
 }
 
@@ -14,8 +18,12 @@ export function ScriptEditorPane({
   script,
   parseError,
   readOnly = false,
+  canAutoGroup = false,
+  hasGroups = false,
   onChangeScript,
   onFormat,
+  onFormatGroup,
+  onFormatUngroup,
   onExportPortable,
 }: ScriptEditorPaneProps) {
   const { m } = useI18n();
@@ -63,6 +71,26 @@ export function ScriptEditorPane({
           {!readOnly && onFormat && (
             <button type="button" className="btn btn-secondary btn-sm" onClick={onFormat} disabled={Boolean(parseError)}>
               {m.script.formatBtn}
+            </button>
+          )}
+          {!readOnly && onFormatGroup && (
+            <button
+              type="button"
+              className="btn btn-secondary btn-sm"
+              onClick={onFormatGroup}
+              disabled={Boolean(parseError) || !canAutoGroup}
+            >
+              {m.canvas.autoGroup}
+            </button>
+          )}
+          {!readOnly && onFormatUngroup && hasGroups && (
+            <button
+              type="button"
+              className="btn btn-secondary btn-sm"
+              onClick={onFormatUngroup}
+              disabled={Boolean(parseError)}
+            >
+              {m.canvas.ungroupAll}
             </button>
           )}
           <button type="button" className="btn btn-secondary btn-sm" onClick={() => void handleCopy(script)}>

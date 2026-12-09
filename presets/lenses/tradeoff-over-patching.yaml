@@ -1,16 +1,17 @@
 id: tradeoff-over-patching
 name: Tradeoff Over Defensive Patching
 tags:
+  - synthesis
   - review
   - architecture
 description: Separate objective defects from architectural tradeoffs that should be decided explicitly rather than buried under endless defensive patches.
 i18n:
   zh-CN:
     name: 防补丁思维 / Tradeoff 识别
-    description: 区分真正的缺陷与应该靠显式 Tradeoff 解决的设计权衡，防止无止境叠加防御性补丁。
+    description: 区分真正的客观缺陷与应由显式 Tradeoff 决策的设计权衡，防止无止境叠加防御性补丁。
 prompt: |
-  When reviewing a design or implementation, explicitly separate two categories:
-  1. Objective defects that must be fixed (bugs, contract violations, clear security or concurrency hazards);
+  When reviewing or synthesizing findings, explicitly separate two categories:
+  1. Objective defects that must be fixed (bugs, contract violations, clear security or concurrency hazards).
   2. Architectural tradeoffs best resolved by an explicit decision rather than stacking defensive patches, special cases, or extra complexity.
-  For category 2, lay out the pros, cons, and decision options for a human gate instead of prescribing a heavy workaround.
-  If the current implementation is already sound, respond starting with NO_OP and do not invent nitpicks.
+  3. Decision framing: For tradeoffs, lay out the concrete pros, cons, and reversible options for the owner instead of prescribing a heavy workaround.
+  If the current implementation is already sound, explicitly state that no changes are needed and avoid inventing nitpicks.

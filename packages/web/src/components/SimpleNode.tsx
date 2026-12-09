@@ -1,5 +1,5 @@
-import { useState } from "react";
-import { Handle, NodeToolbar, Position, type Node, type NodeProps } from "@xyflow/react";
+import { useEffect, useState } from "react";
+import { Handle, NodeToolbar, Position, useUpdateNodeInternals, type Node, type NodeProps } from "@xyflow/react";
 import type { FlowNode, StepStatus } from "@simpleflow/core/contracts";
 import { useI18n } from "../i18n/index.js";
 import { getLensCategory, LENS_DRAG_MIME } from "../utils/flowNodes.js";
@@ -16,7 +16,6 @@ export interface SimpleNodeData extends Record<string, unknown> {
   runtimeStatus?: StepStatus;
   visitCount?: number;
   runtimeDurationMs?: number;
-  runtimeNoop?: boolean;
   onAttachLens?: (nodeId: string, lensId: string) => void;
   onRemoveLens?: (nodeId: string, lensId: string) => void;
   onOpenLensPicker?: (nodeId: string) => void;
@@ -27,13 +26,17 @@ export interface SimpleNodeData extends Record<string, unknown> {
 
 export type SimpleFlowNode = Node<SimpleNodeData, "simpleNode">;
 
-export function SimpleNode({ data, selected }: NodeProps<SimpleFlowNode>) {
+export function SimpleNode({ id, data, selected }: NodeProps<SimpleFlowNode>) {
   const { m, stepTitle } = useI18n();
+  const updateNodeInternals = useUpdateNodeInternals();
   const [dragOver, setDragOver] = useState(false);
 
   const { node, direction, editable } = data;
+  useEffect(() => {
+    updateNodeInternals(id);
+  }, [id, direction, updateNodeInternals]);
   const lensMap = new Map(data.lenses.map((l) => [l.id, l]));
-  const supportsLenses = node.kind !== "gate";
+  const supportsLenses = node.kind !== "gate" && node.kind !== "check";
   const targetPos = direction === "TB" ? Position.Top : Position.Left;
   const sourcePos = direction === "TB" ? Position.Bottom : Position.Right;
   const attachedLenses = node.lenses ?? [];
@@ -115,7 +118,16 @@ export function SimpleNode({ data, selected }: NodeProps<SimpleFlowNode>) {
         </NodeToolbar>
       )}
 
-      <Handle type="target" position={targetPos} className="sf-handle" />
+      <Handle id="main-in" type="target" position={targetPos} className="sf-handle" />
+      <Handle id="main-out" type="source" position={sourcePos} className="sf-handle" />
+      <Handle id="side-left-in" type="target" position={Position.Left} className="sf-side-handle" />
+      <Handle id="side-left-out" type="source" position={Position.Left} className="sf-side-handle" />
+      <Handle id="side-right-in" type="target" position={Position.Right} className="sf-side-handle" />
+      <Handle id="side-right-out" type="source" position={Position.Right} className="sf-side-handle" />
+      <Handle id="side-top-in" type="target" position={Position.Top} className="sf-side-handle" />
+      <Handle id="side-top-out" type="source" position={Position.Top} className="sf-side-handle" />
+      <Handle id="side-bottom-in" type="target" position={Position.Bottom} className="sf-side-handle" />
+      <Handle id="side-bottom-out" type="source" position={Position.Bottom} className="sf-side-handle" />
 
       <div className="sf-node-header">
         <div className="sf-node-title-wrap">
@@ -134,6 +146,12 @@ export function SimpleNode({ data, selected }: NodeProps<SimpleFlowNode>) {
       </div>
 
       <div className="sf-node-meta">
+        {node.kind === "check" && node.cmd && node.cmd.length > 0 && (
+          <span className="sf-node-tag" title={node.cmd.join(" ")}>
+            {node.cmd.join(" ").slice(0, 32)}
+            {node.cmd.join(" ").length > 32 ? "…" : ""}
+          </span>
+        )}
         {node.provider && <span className="sf-node-tag">{node.provider}</span>}
         {!node.provider && data.runtimeStatus && data.effectiveProvider && (
           <span className="sf-node-tag">{data.effectiveProvider}</span>
@@ -141,16 +159,11 @@ export function SimpleNode({ data, selected }: NodeProps<SimpleFlowNode>) {
         {node.readonly && node.kind === "agent" && (
           <span className="sf-node-tag">{m.studio.readonlyTag}</span>
         )}
-        {node.session_mode && node.session_mode !== "fresh" && node.kind !== "gate" && (
+        {node.session_mode && node.session_mode !== "fresh" && node.kind !== "gate" && node.kind !== "check" && (
           <span className="sf-node-tag">{m.sessionMode[node.session_mode]}</span>
         )}
         {data.visitCount !== undefined && data.visitCount > 1 && (
           <span className="sf-node-tag">×{data.visitCount}</span>
-        )}
-        {data.runtimeNoop && (
-          <span className="badge badge-PASS" style={{ fontSize: "0.66rem" }}>
-            NO_OP
-          </span>
         )}
         {data.runtimeDurationMs !== undefined && (
           <span className="sf-node-tag">{(data.runtimeDurationMs / 1000).toFixed(1)}s</span>
@@ -207,7 +220,6 @@ export function SimpleNode({ data, selected }: NodeProps<SimpleFlowNode>) {
         </div>
       )}
 
-      <Handle type="source" position={sourcePos} className="sf-handle" />
     </div>
   );
 }

@@ -6,7 +6,7 @@ import {
   type FlowNode,
   type Lens,
 } from "../contracts/index.js";
-import { validateExpression } from "../expr.js";
+import { extractExpressionMemberRefs, validateExpression } from "../expr.js";
 import {
   canReachViaControl,
   detectFlowWarnings,
@@ -32,6 +32,30 @@ export function validateFlowGraph(flow: Flow, externalLenses?: Lens[]): FlowVali
     }
     nodeIds.add(node.id);
     nodeMap.set(node.id, node);
+  }
+
+  const groupIds = new Set<string>();
+  const nodeGroupOwner = new Map<string, string>();
+  for (const group of flow.groups ?? []) {
+    if (groupIds.has(group.id)) {
+      errors.push(`Duplicate group id '${group.id}'.`);
+    }
+    if (nodeIds.has(group.id)) {
+      errors.push(`Group id '${group.id}' collides with a node id.`);
+    }
+    groupIds.add(group.id);
+
+    for (const nid of group.nodeIds) {
+      if (!nodeIds.has(nid)) {
+        errors.push(`Group '${group.id}' references unknown node '${nid}'.`);
+      } else {
+        const existingOwner = nodeGroupOwner.get(nid);
+        if (existingOwner && existingOwner !== group.id) {
+          errors.push(`Node '${nid}' belongs to multiple groups ('${existingOwner}' and '${group.id}').`);
+        }
+        nodeGroupOwner.set(nid, group.id);
+      }
+    }
   }
 
   const knownLenses = externalLenses
@@ -60,7 +84,7 @@ export function validateFlowGraph(flow: Flow, externalLenses?: Lens[]): FlowVali
       errors.push(accessErr);
     }
 
-    if ((node.kind === "agent" || node.kind === "probe") && (!node.prompt || !node.prompt.trim())) {
+    if (node.kind === "agent" && (!node.prompt || !node.prompt.trim())) {
       errors.push(`Node '${node.id}' (${node.kind}) must specify a non-empty prompt.`);
     }
 
@@ -114,6 +138,14 @@ export function validateFlowGraph(flow: Flow, externalLenses?: Lens[]): FlowVali
         }
       }
     }
+    if (node.kind === "check") {
+      if (!node.cmd || node.cmd.length === 0) {
+        errors.push(`Check node '${node.id}' must specify a non-empty 'cmd' array.`);
+      }
+      if (node.sha256 !== undefined && !/^[a-fA-F0-9]{64}$/.test(node.sha256)) {
+        errors.push(`Check node '${node.id}' has invalid 'sha256' (expected 64 hex characters).`);
+      }
+    }
   }
 
   const seenEdgeIds = new Set<string>();
@@ -135,8 +167,8 @@ export function validateFlowGraph(flow: Flow, externalLenses?: Lens[]): FlowVali
         errors.push(`Context edge '${edge.id}' cannot target itself.`);
       }
       const targetNode = nodeMap.get(edge.to);
-      if (targetNode?.kind === "gate") {
-        errors.push(`Context edge '${edge.id}' cannot target gate node '${edge.to}'.`);
+      if (targetNode?.kind === "gate" || targetNode?.kind === "check") {
+        errors.push(`Context edge '${edge.id}' cannot target ${targetNode.kind} node '${edge.to}'.`);
       }
       if (edge.when !== undefined) {
         errors.push(`Context edge '${edge.id}' cannot specify 'when'.`);
@@ -148,6 +180,14 @@ export function validateFlowGraph(flow: Flow, externalLenses?: Lens[]): FlowVali
       const res = validateExpression(edge.when);
       if (!res.ok) {
         errors.push(`Edge '${edge.id}' invalid 'when' expression: ${res.error}`);
+      } else {
+        for (const visitNodeId of extractExpressionMemberRefs(edge.when, "visits")) {
+          if (!nodeIds.has(visitNodeId)) {
+            errors.push(
+              `Edge '${edge.id}' 'when' expression references unknown node 'visits.${visitNodeId}' (not declared in flow.nodes).`
+            );
+          }
+        }
       }
     }
   }

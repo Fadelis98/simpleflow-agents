@@ -1,0 +1,22 @@
+{
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    "target": "ES2022",
+    "module": "NodeNext",
+    "moduleResolution": "NodeNext",
+    "rootDir": ".",
+    "outDir": "build",
+    "noEmit": false,
+    "declaration": false,
+    "declarationMap": false,
+    "sourceMap": false
+  },
+  "include": [
+    "src/utils/edgeGeometry.ts",
+    "src/utils/edgeLabelPlacement.ts",
+    "src/utils/edgeRouting.ts",
+    "src/utils/graphLayout.ts",
+    "src/utils/canvasEdges.ts",
+    "test/**/*.ts"
+  ]
+}

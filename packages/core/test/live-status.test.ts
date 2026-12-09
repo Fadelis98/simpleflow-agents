@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { appendFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import test from "node:test";
+import test, { after, before } from "node:test";
 import {
   buildLiveRunStatus,
   listAggregatedRunsDetailed,
@@ -12,6 +12,19 @@ import {
   RunStore,
   type RunState,
 } from "../src/index.js";
+
+let prevHome: string | undefined;
+let testHome: string;
+before(() => {
+  prevHome = process.env.SIMPLEFLOW_HOME;
+  testHome = mkdtempSync(join(tmpdir(), "sf-test-home-"));
+  process.env.SIMPLEFLOW_HOME = testHome;
+});
+after(() => {
+  if (prevHome === undefined) delete process.env.SIMPLEFLOW_HOME;
+  else process.env.SIMPLEFLOW_HOME = prevHome;
+  rmSync(testHome, { recursive: true, force: true });
+});
 
 test("live-status: builds compact running snapshot with elapsed/idle/actions, tolerates partial JSONL, and tails normalized stream", () => {
   const dir = mkdtempSync(join(tmpdir(), "sf-live-status-"));

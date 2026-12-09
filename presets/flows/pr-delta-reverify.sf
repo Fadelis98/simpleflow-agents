@@ -1,0 +1,33 @@
+# Tier 1 — Headless Delta Re-Verification (Gate-Free, Exits 0)
+# 2-vendor best-practice exemplar (codex + claude) for fast, strict convergence re-verification.
+# Adapt `provider=` values to match your installed CLIs (`simpleflow doctor`).
+
+flow pr-delta-reverify "Delta Re-Verification (Codex + Claude)"
+desc "Tier 1 headless delta re-verify: 2 independent read-only verifiers (codex + claude) auditing prior blocker closure and delta-only regressions -> synthesis."
+
+node verify_codex agent name="Delta Re-Verify (Codex)" provider=codex readonly lenses=[delta-closure-discipline, evidence-and-provenance-honesty, contract-drift-and-boundary-check] """
+Perform a strict, read-only delta re-verification anchored ONLY to the prior blocker checklist and the delta `git diff` (plus directly affected interfaces/call sites).
+1. Confirm with concrete code or command evidence whether each prior blocker/finding is genuinely closed (or state the exact remaining gap).
+2. Check ONLY the delta diff for newly introduced P0/P1 regressions or contract drift.
+3. Do NOT roam the repository to invent new suggestions or nitpicks.
+Target focus and prior checklist: {{input.task}}
+"""
+
+node verify_claude agent name="Delta Re-Verify (Claude)" provider=claude readonly lenses=[delta-closure-discipline, evidence-and-provenance-honesty, root-cause-and-fail-fast] """
+Perform a strict, read-only delta re-verification anchored ONLY to the prior blocker checklist and the delta `git diff`.
+1. Verify claim-vs-reality parity and confirm with concrete evidence whether each prior blocker is truly closed at its root cause.
+2. Check ONLY the delta diff for newly introduced P0/P1 regressions or error-swallowing shortcuts.
+3. Do NOT roam the repository to invent new suggestions or nitpicks.
+Target focus and prior checklist: {{input.task}}
+"""
+
+node synth synthesize name="Synthesize Re-Verification" provider=claude from=[verify_codex, verify_claude] access=none lenses=[signal-and-impact-calibration, tradeoff-over-patching] """
+Merge the two independent delta re-verifications into deduplicated SynthesizeResult buckets:
+- `actionable`: ONLY unclosed prior blockers or newly introduced P0/P1 delta regressions (never `nit`)
+- `tradeoffs`: explicit unresolved owner choices (include `conflictSummary` on disagreements)
+- `scopeRisks`: remaining verification visibility boundaries or unverified claims
+- `noopNotes`: confirmed closed prior blockers with concrete `evidence_basis`
+State explicitly in `summary` whether every prior blocker is closed with zero delta regressions.
+"""
+
+[verify_codex, verify_claude] -> synth

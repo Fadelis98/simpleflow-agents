@@ -1,6 +1,14 @@
 import { useEffect, useMemo, useState } from "react";
 import type { Flow, FlowEdge, GateDecision, InlineLens, Lens, RunEvent, RunState } from "@simpleflow/core/contracts";
-import { FlowScriptSyntaxError, formatFlowScript, parseFlowScript, validateFlowGraph } from "@simpleflow/core/dsl";
+import {
+  autoGroupFlow,
+  FlowScriptSyntaxError,
+  formatFlowScript,
+  hasAutoGroupCandidates,
+  parseFlowScript,
+  ungroupFlow,
+  validateFlowGraph,
+} from "@simpleflow/core/dsl";
 import { exportFlowScript, type ProviderInfo } from "../api/client.js";
 import { useI18n } from "../i18n/index.js";
 import {
@@ -401,9 +409,17 @@ export function FlowStudio(props: FlowStudioProps) {
           <ScriptEditorPane
             script={scriptText}
             parseError={parseError}
+            canAutoGroup={hasAutoGroupCandidates(workingFlow)}
+            hasGroups={(workingFlow.groups?.length ?? 0) > 0}
             onChangeScript={handleScriptChange}
             onFormat={() => {
               if (!parseError) setScriptText(formatFlowScript(workingFlow));
+            }}
+            onFormatGroup={() => {
+              if (!parseError) applyCanvasChange(autoGroupFlow(workingFlow));
+            }}
+            onFormatUngroup={() => {
+              if (!parseError) applyCanvasChange(ungroupFlow(workingFlow));
             }}
             onExportPortable={async () => {
               const res = await exportFlowScript(

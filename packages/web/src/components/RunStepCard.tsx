@@ -68,7 +68,12 @@ export function RunStepCard({ stepId, state, events, onClose, onForkFromStep }: 
             {rec.provider && <span className="badge">{rec.provider}</span>}
             {rec.sessionMode && <span className="badge">{m.sessionMode[rec.sessionMode]}</span>}
             {rec.degradedFromFork && <span className="badge badge-fork">{m.run.degradedFork}</span>}
-            {rec.noop && <span className="badge badge-PASS">{m.run.noopResult}</span>}
+            {(rec.type === "check" || rec.ok !== undefined) && rec.ok !== undefined && (
+              <span className={`badge ${rec.ok ? "badge-PASS" : "badge-FAILED"}`}>
+                {rec.ok ? m.run.checkPass : m.run.checkFail}
+                {rec.exitCode !== undefined ? ` (${m.run.exitCode} ${rec.exitCode})` : ""}
+              </span>
+            )}
             {rec.durationMs !== undefined && (
               <span className="badge">
                 {m.run.duration}: {(rec.durationMs / 1000).toFixed(1)}s

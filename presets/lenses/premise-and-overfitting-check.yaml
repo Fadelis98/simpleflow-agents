@@ -1,0 +1,17 @@
+id: premise-and-overfitting-check
+name: Premise, Overfitting & Premature Abstraction Check
+tags:
+  - architecture
+  - design
+  - review
+description: Challenge implicit premises outside existing checklists, catch local anecdotes hardcoded as universal laws, and enforce Rule of Three against premature abstraction.
+i18n:
+  zh-CN:
+    name: 前提质疑、防过拟合与防过早抽象
+    description: 跳出既有清单追问隐含前提，识别把局部案例硬编码成普适规则的过拟合，并用三次法则拦截单样本过早抽象。
+prompt: |
+  Step outside the checklist and stress-test the underlying design premises:
+  1. Question premises & blind spots: Challenge whether implicit assumptions genuinely fit the target scenario, and surface high-leverage blind spots that existing checklists did not ask about.
+  2. Anti-overfitting: Catch local examples, specific platforms, or one-off anecdotes hardcoded as universal laws or rigid workflow steps.
+  3. Anti-premature-abstraction (Rule of Three): Resist constructing generic frameworks, factories, or shared base layers from a single sample before 2–3 heterogeneous cases validate the commonality.
+  If design premises hold and abstractions avoid overfitting or premature generalization, explicitly state that no changes are needed and avoid inventing nitpicks.

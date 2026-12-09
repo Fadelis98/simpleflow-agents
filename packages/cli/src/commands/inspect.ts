@@ -10,6 +10,7 @@ import {
   type StepRecord,
 } from "@simpleflow/core";
 import { getBoolFlag, getStringFlag, type ParsedArgs } from "../args.js";
+import { resolveRunStoreForCommand } from "./run-resolve.js";
 import { buildRunEnvelope } from "./run.js";
 
 function previewText(text: string | undefined, maxChars = 300): string | undefined {
@@ -54,7 +55,7 @@ export function handleInspect(parsed: ParsedArgs): { exitCode: number; envelope:
     streamTailLimit = parsedNum;
   }
 
-  const store = new RunStore(cwd);
+  const { store } = resolveRunStoreForCommand(parsed, parsed.positionals[0] ?? getStringFlag(parsed.flags, "run"));
   const runId = resolveTargetRunId(store, explicitRunId);
   const state = store.loadState(runId);
   const events = includeEvents ? store.loadEvents(runId) : undefined;
@@ -99,6 +100,8 @@ export function handleInspect(parsed: ParsedArgs): { exitCode: number; envelope:
         status: rec.status,
         iteration: rec.iteration,
         provider: rec.provider,
+        model: rec.model,
+        lenses: rec.lenses,
         sessionMode: rec.sessionMode,
         durationMs: rec.durationMs,
         action: rec.action,
@@ -113,7 +116,10 @@ export function handleInspect(parsed: ParsedArgs): { exitCode: number; envelope:
           : {}),
         outputChars: rec.outputText?.length ?? 0,
         outputPreview: previewText(rec.outputText, 300),
-        artifactPath: resolveStepArtifactPath(store, runId, rec),
+        artifactPath: rec.artifactPath ?? resolveStepArtifactPath(store, runId, rec),
+        ...((rec.type === "synthesize" || rec.type === "check") && rec.data !== undefined ? { data: rec.data } : {}),
+        ...(rec.type === "check" && rec.exitCode !== undefined ? { exitCode: rec.exitCode } : {}),
+        ...(rec.type === "check" && rec.ok !== undefined ? { ok: rec.ok } : {}),
         error: rec.error,
       };
     });

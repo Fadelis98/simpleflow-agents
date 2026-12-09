@@ -8,7 +8,7 @@ import {
 } from "../contracts/index.js";
 
 function effectiveAccess(node: FlowNode, stepOverrides?: Record<string, StepOverride>): string | undefined {
-  if (node.kind === "gate") return undefined;
+  if (node.kind === "gate" || node.kind === "check") return undefined;
   try {
     return resolveEffectiveAccess(node, stepOverrides?.[node.id]);
   } catch {

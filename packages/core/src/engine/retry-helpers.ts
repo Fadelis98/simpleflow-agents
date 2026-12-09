@@ -1,10 +1,11 @@
 import type { Flow, FlowNode, RunState } from "../contracts/index.js";
 import { extractSessionIdFromLine } from "../providers/index.js";
 import type { RunStore } from "../store/index.js";
+import { executeCheck } from "./check-executor.js";
 import { evaluateOutgoingEdges } from "./graph-scheduler.js";
 import {
   emitRunEvent,
-  executeAgentOrProbe,
+  executeAgent,
   executeSynthesize,
   resolveCodingProvider,
   resolveDecisionProvider,
@@ -114,6 +115,16 @@ export function resolveRetryPlan(
       continue;
     }
 
+    if (node.kind === "check") {
+      retryNodes.push({
+        node,
+        providerId: "check",
+        requestedMode,
+        effectiveMode: "fresh",
+      });
+      continue;
+    }
+
     const override = state.stepOverrides?.[id];
     const providerId =
       node.kind === "synthesize"
@@ -189,10 +200,12 @@ export async function runBatchWithAbort(
     await mapWithConcurrency(entries, ctx.flow.concurrency ?? 4, async ({ node, retryOverride }) => {
       if (batchController.signal.aborted) return;
       try {
-        if (node.kind === "agent" || node.kind === "probe") {
-          await executeAgentOrProbe(node, state, batchCtx, retryOverride, batchNodes);
+        if (node.kind === "agent") {
+          await executeAgent(node, state, batchCtx, retryOverride, batchNodes);
         } else if (node.kind === "synthesize") {
           await executeSynthesize(node, state, batchCtx);
+        } else if (node.kind === "check") {
+          await executeCheck(node, state, batchCtx);
         }
       } catch (err) {
         if (!hasError) {
@@ -261,7 +274,7 @@ export function advanceBatchEdges(
   state: RunState,
   ctx: RunnerContext
 ): void {
-  const exprCtx = buildExprContext(state);
+  const exprCtx = buildExprContext(state, ctx.flow);
   const nextIds: string[] = [];
   const edgeTs = new Date().toISOString();
   for (const nodeId of nodeIds) {

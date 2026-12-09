@@ -8,25 +8,25 @@
 
 ## 为什么需要 SimpleFlow？
 
-现代 Coding Agent（`claude`、`codex`、`pi`）本身已经具备很强的内部自主循环能力。**SimpleFlow 包裹在这些长程会话之外**，专门解决单一会话在结构上做不到的事情：
+现代 Coding Agent（`claude`、`codex`、`pi`、`antigravity`）本身已经具备很强的内部自主循环能力。**SimpleFlow 包裹在这些长程会话之外**，专门解决单一会话在结构上做不到的事情：
 
-- **跨供应商与干净上下文审阅**：将阶段产物交接给全新、独立的会话，自由组合不同 CLI Agent（`claude`、`codex`、`pi`）与轻量决策 API（`anthropic`、`openai`、`gemini`、`deepseek`）。
+- **跨供应商与干净上下文审阅**：将阶段产物交接给全新、独立的会话，自由组合纯 CLI Coding Agent Provider（`claude`、`codex`、`pi`、`antigravity` 以及确定性 `mock`），并支持零工具（`access=none`）汇总决策。
 - **可复用的工程经验卡片（`Lens`）**：在每次阶段交接时定向注入可沉淀的工程原则（如抽象层次检查、测试价值治理、根因与 Fail-Fast、Tradeoff 优于打补丁），并可在人工门控（Gate）时把好用的临场纠偏一键沉淀为新 Lens。
-- **显式数据流与权限边界**：严格区分控制边（`->`）与只读上下文边（`~>`），节点级 `access=none|readonly|write` 在 `claude`/`codex` 上由 CLI/沙箱强制执行（`pi` 的 `readonly` 为提示级 best-effort），并通过跨轮 `gateHistory` 防止多轮审阅发散（Review Creep）。
+- **显式数据流与权限边界**：严格区分控制边（`->`）与只读上下文边（`~>`），节点级 `access=none|readonly|write` 在 `codex` 上由 OS 沙箱强制只读、在 `claude`/`pi`/`antigravity` 上通过 CLI 工具/模式参数与只读约束执行，并通过跨轮 `gateHistory` 防止多轮审阅发散（Review Creep）。
 - **双交互界面（无头 CLI + 可视化 Studio）**：既可由脚本或前端 Coding Agent 无头调用（配套 `SKILL.md`），也可通过本地多项目控制面与 React Flow 画布实时观察流式动作、勾选裁决 Human Gate。
 
 ```sf
 # 精简示例（完整 3 视角只读模板见 presets/flows/diff-review-gate.sf）
 flow diff-review-gate "Read-Only Multi-Lens Diff Review -> Gate"
 
-node rev_arch   agent readonly lenses=[abstraction-level-check, tradeoff-over-patching] "Review target changes for architectural defects."
-node rev_health agent readonly lenses=[long-term-health, test-value-curation]          "Review target changes for maintainability and test value."
-node synth      synthesize from=[rev_arch, rev_health]                                 "Deduplicate findings into actionable/tradeoffs/scopeRisks."
-node human_gate gate review=synth actions=[approve, re_review, abort]                  "Triage findings and decide next step."
+node rev_arch        agent readonly lenses=[abstraction-level-check, long-term-health] "Review target changes for architectural boundaries."
+node rev_reliability agent readonly lenses=[root-cause-and-fail-fast, test-value-curation] "Review target changes for reliability and test value."
+node synth           synthesize from=[rev_arch, rev_reliability] access=none "Deduplicate findings into actionable/tradeoffs/scopeRisks."
+node human_gate      gate review=synth actions=[approve, re_review, abort] "Triage findings and decide next step."
 
-[rev_arch, rev_health] -> synth -> human_gate
-human_gate -> [rev_arch, rev_health] when="steps.human_gate.action == 're_review'" max=2
-human_gate ~> [rev_arch, rev_health, synth]
+[rev_arch, rev_reliability] -> synth -> human_gate
+human_gate -> [rev_arch, rev_reliability] when="steps.human_gate.action == 're_review'" max=2
+human_gate ~> [rev_arch, rev_reliability, synth]
 ```
 
 ---
@@ -37,11 +37,11 @@ human_gate ~> [rev_arch, rev_health, synth]
 
 ### 方式 A：下载预构建 Release 压缩包（免 `pnpm` 与编译）
 
-从 [GitHub Releases](https://github.com/Fadelis98/simpleflow-agents/releases) 下载 `simpleflow-v0.1.0.tar.gz`，解压到固定目录（如 `~/.local/share/simpleflow`）并安装入口：
+从 [GitHub Releases](https://github.com/Fadelis98/simpleflow-agents/releases) 下载 `simpleflow-v0.2.0.tar.gz`，解压到固定目录（如 `~/.local/share/simpleflow`）并安装入口：
 
 ```bash
-tar -xzf simpleflow-v0.1.0.tar.gz -C ~/.local/share/
-cd ~/.local/share/simpleflow-v0.1.0
+tar -xzf simpleflow-v0.2.0.tar.gz -C ~/.local/share/
+cd ~/.local/share/simpleflow-v0.2.0
 ./install.sh
 ```
 
@@ -76,10 +76,10 @@ simpleflow ui --open
 # 自动打开 http://127.0.0.1:4310（同时托管 React Flow 前端与 HTTP/SSE API）
 ```
 
-### 2. 接入本机真实 Coding Agent（`claude` / `codex` / `pi`）
+### 2. 接入本机真实 Coding Agent（`claude` / `codex` / `pi` / `antigravity`）
 
 ```bash
-# 1. 一键检测本机 Agent CLI、API Key 环境变量、预设与 Studio 状态
+# 1. 一键检测本机 Agent CLI（claude/codex/pi/agy）、预设与 Studio 状态
 simpleflow doctor
 
 # 2. 按检测结果生成全局配置 (~/.simpleflow/config.yaml)
@@ -118,22 +118,29 @@ simpleflow skill install --target agents --project
 
 ### 预设工作流样板（`presets/flows/`）
 
-3 个正交基础原语 + 2 个派生场景复合流（可用 `simpleflow export --flow <id>` 直接查看任意预设源码）：
+9 套按**三层调用范式**组织的最佳实践样板（可按本机已安装 CLI 调整 `provider=` 与 `check` 命令；可用 `simpleflow export --flow <id>` 查看任意预设源码）：
 
-| Flow ID | 类别与权限 | 适用场景 |
-| :--- | :--- | :--- |
-| `diff-review-gate` | **原语 A**（纯只读入门） | 审阅已有改动/Diff：3 视角并行审阅 -> 三分桶去噪汇总 -> 人工 Gate（`approve` / `re_review` / `abort`） |
-| `investigate-decide-gate` | **原语 B**（纯只读·跨厂商） | 未知问题调研与选型：中性 `frame` 盘点 -> `frame ~>` 分发跨厂商（`claude` + `codex`）多视角评议 -> 方案裁决门 |
-| `implement-review-gate` | **原语 C**（施工自动收敛） | 明确规格交付：实现 -> 三视角审阅 -> `MINOR_FIX` 有界自动修复 + `probe` 快检循环 -> 人工验收与修订闭环 |
-| `issue-to-delivery` | **复合 B + C**（跨厂商） | 端到端 Issue 处理：调研裁决 -> 范围门 -> `mode=fork` 授权施工 -> 跨厂商复审 -> 收口门 |
-| `pr-convergence-fix` | **复合 A + 按需写回** | 在途 PR 收敛审查：先跨厂商只读审阅 -> 分拣门 -> 仅对人类勾选项触发定向修补 + `probe` 复查 |
+| 层级 | Flow ID | Provider 组合 | 适用场景 |
+| :--- | :--- | :--- | :--- |
+| **Tier 1：无头审阅（`exit 0`）** | `pr-cross-vendor-review` | `antigravity + codex + claude` | 三厂商独立只读 PR 审阅（高风险轴有意重叠）-> 零工具汇总 |
+| **Tier 1：无头审阅（`exit 0`）** | `pr-delta-reverify` | `codex + claude` | 2 路只读增量复验：逐项核验阻塞关闭与增量零回归 -> 汇总 |
+| **Tier 1：无头审阅（`exit 0`）** | `doc-design-review` | `antigravity + codex -> claude` | 2+1 非代码文档/RFC/架构草稿/Skill/工作流跨厂商审阅 |
+| **Tier 1：无头审阅（`exit 0`）** | `headless-diff-review` | 默认 Provider | 单 CLI / `mock` 开箱即用的 3 视角无头只读审阅（无门控，直接以 `0` 退出） |
+| **Tier 2：无头自治收敛（`exit 0`）** | `autonomous-deliver-converge` | `antigravity + codex + claude` | 实现 -> 确定性 `check` 修复循环 -> 三厂商审阅 -> 有界自动修复 -> 显式收口状态报告 |
+| **Tier 3：人工决策门（`exit 20`）** | `diff-review-gate` | 默认 Provider | **原语 A**：3 视角并行只读审阅 -> 零工具汇总 -> 人工 Gate（`approve` / `re_review` / `abort`） |
+| **Tier 3：人工决策门（`exit 20`）** | `investigate-decide-gate` | `antigravity + codex + claude` | **原语 B**：中性 `frame` 盘点 -> 三厂商多视角评议 -> 方案裁决门 |
+| **Tier 3：人工决策门（`exit 20`）** | `check-fix-review-gate` | 默认 Provider | **原语 C 旗舰**：实现 -> 确定性 `check` 修复循环 -> 3 视角洁净室审阅 -> 人工门与增量修订 |
+| **Tier 3：人工决策门（`exit 20`）** | `pr-convergence-fix` | `antigravity + codex + claude` | **先只读后按需写回**：三厂商 PR 收敛审查 -> 分拣门 -> 仅对勾选项触发定向残余修补 -> 复审 |
 
 ### 内置工程 Lens（`presets/lenses/`）
 
-内置 10 张经过真实项目打磨的通用 Lens（运行 `simpleflow list lenses` 查看全部）：
-`abstraction-level-check`、`contract-drift-and-boundary-check`、`long-term-health`、`mechanism-over-prompt`、`merge-closure-audit`、`root-cause-and-fail-fast`、`signal-and-impact-calibration`、`spec-completeness-audit`、`test-value-curation`、`tradeoff-over-patching`。
+内置 16 张分 4 组组织的通用工程 Lens（英文权威提示词 + `zh-CN` 元数据；运行 `simpleflow list lenses` 查看全部）：
+- **架构、设计与边界（5）**：`abstraction-level-check`、`contract-drift-and-boundary-check`、`mechanism-over-prompt`、`long-term-health`、`premise-and-overfitting-check`
+- **可靠性、验证与证据（5）**：`root-cause-and-fail-fast`、`spec-completeness-audit`、`test-value-curation`、`evidence-and-provenance-honesty`、`observable-verification-and-negative-control`
+- **治理、克制与收敛（4）**：`trust-boundary-and-restraint`、`merge-closure-audit`、`delta-closure-discipline`、`rollout-cutover-and-reversibility`
+- **汇总与裁决校准（2）**：`tradeoff-over-patching`、`signal-and-impact-calibration`
 
-配置与资产遵循三层覆盖优先级（**内置预设 < `~/.simpleflow` 用户全局 < `<repo>/.simpleflow` 项目级**），支持跨多个仓库统一复用。
+配置与资产遵循三层覆盖优先级（**内置预设 < `~/.simpleflow` 用户全局 < `<repo>/.simpleflow` 项目级**），并支持轻量目录包 `packs/<pack-name>/{flows,lenses,resources}/`（可用 `simpleflow list --pack <name>` 过滤并用 `simpleflow lint --all` 静态检查）。SimpleFlow 图原语由 4 类正交节点构成：`agent`、`synthesize`、`check`、`gate`。
 
 ---
 

@@ -2,14 +2,18 @@ import { randomUUID } from "node:crypto";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { join } from "node:path";
 import {
+  applyRunFlowMetadata,
   buildLiveRunStatus,
   formatFlowScript,
   GateDecisionSchema,
+  LegacyFlowSnapshotError,
   listAggregatedRunsDetailed,
   loadFlowByRef,
   locateRun,
-  parseFlowScript,
+  parseRunFlowSnapshot,
   resolveGraphForkTarget,
+  RunNotFoundError,
+  RunStateCorruptError,
   RunStore,
   SimpleFlowRunner,
   StepOverrideSchema,
@@ -118,14 +122,14 @@ function loadRunFlowSnapshot(
 ): { flow?: Flow; rawScript?: string } {
   const rawScript = store.loadFlowSnapshot(runId) ?? state.flowScript;
   if (rawScript) {
-    // Fail fast if persisted snapshot is corrupted instead of silently substituting live flow (F13)
-    const flow = { ...parseFlowScript(rawScript), rawScript };
+    // Fail fast if persisted snapshot is corrupted or uses removed pre-ADR-0009 syntax
+    const flow = applyRunFlowMetadata({ ...parseRunFlowSnapshot(runId, rawScript), rawScript }, state);
     return { flow, rawScript };
   }
-  const flow = loadFlowByRef(state.flowFilePath ?? state.flowId, {
-    cwd: state.cwd,
-    presetsDir,
-  });
+  const flow = applyRunFlowMetadata(
+    loadFlowByRef(state.flowFilePath ?? state.flowId, { cwd: state.cwd, presetsDir }),
+    state
+  );
   return { flow, rawScript: flow.rawScript ?? formatFlowScript(flow) };
 }
 
@@ -146,8 +150,17 @@ function resolveRunForRequest(runId: string, ctx: RunsRouteContext, notFoundLabe
   let located;
   try {
     located = locateRun(runId, { cwd: ctx.cwd });
-  } catch {
-    throw new HttpError(404, `${notFoundLabel} '${runId}' not found.`);
+  } catch (err) {
+    if (err instanceof RunNotFoundError) {
+      throw new HttpError(404, `${notFoundLabel} '${runId}' not found.`);
+    }
+    if (err instanceof LegacyFlowSnapshotError) {
+      throw new HttpError(422, err.message, err.code);
+    }
+    if (err instanceof RunStateCorruptError) {
+      throw new HttpError(500, err.message, err.code);
+    }
+    throw err;
   }
   if (ctx.explicitWorkspaceId && located.workspaceId !== ctx.explicitWorkspaceId) {
     throw new HttpError(
@@ -156,6 +169,23 @@ function resolveRunForRequest(runId: string, ctx: RunsRouteContext, notFoundLabe
     );
   }
   return located;
+}
+
+function loadStateForRequest(store: RunStore, runId: string, notFoundLabel = "Run") {
+  try {
+    return store.loadState(runId);
+  } catch (err) {
+    if (err instanceof RunNotFoundError) {
+      throw new HttpError(404, `${notFoundLabel} '${runId}' not found.`);
+    }
+    if (err instanceof LegacyFlowSnapshotError) {
+      throw new HttpError(422, err.message, err.code);
+    }
+    if (err instanceof RunStateCorruptError) {
+      throw new HttpError(500, err.message, err.code);
+    }
+    throw err;
+  }
 }
 
 export async function handleRunRoute(
@@ -316,12 +346,7 @@ export async function handleRunRoute(
       }
 
       const located = resolveRunForRequest(runId, ctx);
-      let state;
-      try {
-        state = located.store.loadState(runId);
-      } catch {
-        throw new HttpError(404, `Run '${runId}' not found.`);
-      }
+      const state = loadStateForRequest(located.store, runId);
       if (state.status !== "WAITING_HUMAN" || !state.pendingGate) {
         throw new HttpError(409, `Run '${runId}' is '${state.status}', not WAITING_HUMAN.`);
       }
@@ -343,6 +368,7 @@ export async function handleRunRoute(
           throw new HttpError(400, "saveNoteAsLens requires either saveNoteAsLens.prompt or non-empty humanNote.");
         }
       }
+      loadRunFlowSnapshot(located.store, runId, state, ctx.presetsDir);
 
       const runner = new SimpleFlowRunner(state.cwd, {
         presetsDir: ctx.presetsDir,
@@ -385,12 +411,7 @@ export async function handleRunRoute(
     const parsedFork = parseForkBody(raw);
 
     const located = resolveRunForRequest(sourceRunId, ctx, "Source run");
-    let sourceState;
-    try {
-      sourceState = located.store.loadState(sourceRunId);
-    } catch {
-      throw new HttpError(404, `Source run '${sourceRunId}' not found.`);
-    }
+    const sourceState = loadStateForRequest(located.store, sourceRunId, "Source run");
 
     try {
       const { flow } = loadRunFlowSnapshot(located.store, sourceRunId, sourceState, ctx.presetsDir);
@@ -399,6 +420,9 @@ export async function handleRunRoute(
       }
       resolveGraphForkTarget(flow, parsedFork.fromStepId, sourceState);
     } catch (err) {
+      if (err instanceof LegacyFlowSnapshotError) {
+        throw new HttpError(422, err.message, err.code);
+      }
       throw new HttpError(400, err instanceof Error ? err.message : String(err));
     }
 
@@ -444,12 +468,7 @@ export async function handleRunRoute(
   if (method === "GET" && runMatch) {
     const runId = decodeRunId(runMatch[1]!);
     const located = resolveRunForRequest(runId, ctx);
-    let state;
-    try {
-      state = located.store.loadState(runId);
-    } catch {
-      throw new HttpError(404, `Run '${runId}' not found.`);
-    }
+    const state = loadStateForRequest(located.store, runId);
     const read = readEventsIncremental(join(located.store.runDir(runId), "events.jsonl"), 0);
     const events = read.events.map((item) => item.event);
     let flow: Flow | undefined;
@@ -459,6 +478,9 @@ export async function handleRunRoute(
       flow = snap.flow;
       rawScript = snap.rawScript;
     } catch (err) {
+      if (err instanceof LegacyFlowSnapshotError) {
+        throw new HttpError(422, err.message, err.code);
+      }
       throw new HttpError(500, `Corrupted flow snapshot for run '${runId}': ${err instanceof Error ? err.message : String(err)}`);
     }
     sendJson(res, 200, {

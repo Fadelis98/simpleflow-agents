@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { RunStore, SimpleFlowRunner, type CliEnvelope, type RunState } from "@simpleflow/core";
-import { getBoolFlag, getStringFlag, type ParsedArgs } from "../args.js";
+import { getBoolFlag, getStringArrayFlag, getStringFlag, type ParsedArgs } from "../args.js";
 import { createStderrProgressReporter, resolveProgressMode } from "../progress.js";
 
 export function mapRunExitCode(status: RunState["status"]): number {
@@ -16,9 +16,13 @@ export function buildRunEnvelope(state: RunState): CliEnvelope {
     outputs[id] = {
       status: rec.status,
       provider: rec.provider,
+      model: rec.model,
+      lenses: rec.lenses,
+      artifactPath: rec.artifactPath,
       sessionId: rec.sessionId,
       degradedFromFork: rec.degradedFromFork,
-      noop: rec.noop,
+      ...(rec.ok !== undefined ? { ok: rec.ok } : {}),
+      ...(rec.exitCode !== undefined ? { exitCode: rec.exitCode } : {}),
       data: rec.data,
     };
   }
@@ -75,7 +79,14 @@ export async function handleRun(
   const extraLenses = lensesRaw
     ? lensesRaw.split(",").map((s) => s.trim()).filter(Boolean)
     : [];
-  const inject = getStringFlag(parsed.flags, "inject");
+  const injectBase = getStringFlag(parsed.flags, "inject");
+  const injectFiles = getStringArrayFlag(parsed, "inject-file");
+  const injectParts: string[] = [];
+  if (injectBase) injectParts.push(injectBase);
+  for (const filePath of injectFiles) {
+    injectParts.push(readFileSync(resolve(cwd, filePath), "utf8"));
+  }
+  const inject = injectParts.length > 0 ? injectParts.join("\n\n") : undefined;
   const codingProvider = getStringFlag(parsed.flags, "provider");
   const decisionProvider = getStringFlag(parsed.flags, "decision-provider");
   const dryRun = getBoolFlag(parsed.flags, "dry-run");

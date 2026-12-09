@@ -36,7 +36,7 @@ test("expr: blocks prototype chain pollution and rejects malformed expressions",
   assert.equal(bad.ok, false);
 });
 
-test("template: assembles prompt with lenses, inject, humanNote, readonly, noop, and schema", () => {
+test("template: assembles prompt with lenses, inject, humanNote, readonly, and schema", () => {
   const out = assemblePrompt({
     basePrompt: "Fix {{input.module}}.",
     ctx: { input: { module: "runner" } },
@@ -50,7 +50,6 @@ test("template: assembles prompt with lenses, inject, humanNote, readonly, noop,
       },
     ],
     readonly: true,
-    allowNoop: true,
     inject: "Focus on {{input.module}}.",
     humanNote: "Keep API minimal.",
     selectedFindingsText: "- [F1] Fix boundary check",
@@ -61,6 +60,5 @@ test("template: assembles prompt with lenses, inject, humanNote, readonly, noop,
   assert.match(out, /Lens: Tradeoff \(tradeoff-over-patching\)/);
   assert.match(out, /Keep API minimal\./);
   assert.match(out, /READONLY MODE/);
-  assert.match(out, /NO_OP ALLOWED/);
   assert.match(out, /SynthesizeResult/);
 });

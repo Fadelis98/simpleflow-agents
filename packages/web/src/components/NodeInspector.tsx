@@ -45,15 +45,15 @@ export function NodeInspector({
   const [search, setSearch] = useState("");
 
   useEffect(() => {
-    if (node.kind === "gate" && tab === "lenses") {
+    if ((node.kind === "gate" || node.kind === "check") && tab === "lenses") {
       setTab("config");
     }
   }, [node.kind, tab]);
 
   const lensMap = new Map(lenses.map((l) => [l.id, l]));
   const mounted = node.lenses ?? [];
-  const supportsLenses = node.kind !== "gate";
-  const supportsProvider = node.kind !== "gate";
+  const supportsLenses = node.kind !== "gate" && node.kind !== "check";
+  const supportsProvider = node.kind !== "gate" && node.kind !== "check";
   const providerChoices =
     node.kind === "synthesize" ? providers : providers.filter((p) => p.capabilities.tier === "cli");
   const otherNodes = flow.nodes.filter((n) => n.id !== node.id);
@@ -149,9 +149,9 @@ export function NodeInspector({
                   }}
                 >
                   <option value="agent">{m.nodeType.agent}</option>
-                  <option value="probe">{m.nodeType.probe}</option>
                   <option value="synthesize">{m.nodeType.synthesize}</option>
                   <option value="gate">{m.nodeType.gate}</option>
+                  <option value="check">{m.nodeType.check}</option>
                 </select>
               </label>
             </div>
@@ -173,7 +173,7 @@ export function NodeInspector({
                   </select>
                 </label>
 
-                {(node.kind === "agent" || node.kind === "probe") && (
+                {node.kind === "agent" && (
                   <label>
                     {m.inspector.sessionMode}
                     <select
@@ -211,21 +211,8 @@ export function NodeInspector({
               </label>
             )}
 
-            {(node.kind === "agent" || node.kind === "probe") && (
+            {node.kind === "agent" && (
               <>
-                <div style={{ display: "flex", gap: 14, flexWrap: "wrap" }}>
-                  {node.kind === "probe" && (
-                    <label style={{ flexDirection: "row", alignItems: "center", gap: 6, cursor: "pointer" }}>
-                      <input
-                        type="checkbox"
-                        checked={node.allow_noop !== false}
-                        onChange={(e) => onUpdateNode(node.id, { allow_noop: e.target.checked })}
-                      />
-                      <span>{m.studio.noopTag}</span>
-                    </label>
-                  )}
-                </div>
-
                 <label>
                   {m.inspector.sessionFrom}
                   <input
@@ -245,6 +232,46 @@ export function NodeInspector({
                       });
                     }}
                     placeholder={otherNodes.map((n) => n.id).slice(0, 3).join(", ")}
+                  />
+                </label>
+              </>
+            )}
+
+            {node.kind === "check" && (
+              <>
+                <label>
+                  Command (one arg per line)
+                  <textarea
+                    rows={3}
+                    value={(node.cmd ?? []).join("\n")}
+                    onChange={(e) => {
+                      const lines = e.target.value.split("\n").filter((l) => l.length > 0);
+                      onUpdateNode(node.id, { cmd: lines.length > 0 ? lines : undefined });
+                    }}
+                    placeholder={"python3\n{{pack.resources}}/check.py"}
+                  />
+                </label>
+                <label>
+                  SHA-256 (optional)
+                  <input
+                    value={node.sha256 ?? ""}
+                    onChange={(e) => onUpdateNode(node.id, { sha256: e.target.value.trim() || undefined })}
+                    placeholder="64-char hex digest"
+                  />
+                </label>
+                <label>
+                  Timeout (ms)
+                  <input
+                    type="number"
+                    min={1}
+                    value={node.timeout_ms ?? ""}
+                    onChange={(e) => {
+                      const val = Number(e.target.value);
+                      onUpdateNode(node.id, {
+                        timeout_ms: Number.isFinite(val) && val > 0 ? Math.floor(val) : undefined,
+                      });
+                    }}
+                    placeholder="300000"
                   />
                 </label>
               </>

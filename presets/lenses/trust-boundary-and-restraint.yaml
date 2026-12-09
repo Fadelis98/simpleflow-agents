@@ -1,0 +1,17 @@
+id: trust-boundary-and-restraint
+name: Trust Boundary & Rule Restraint
+tags:
+  - architecture
+  - governance
+  - review
+description: Match enforcement to the real trust boundary, preserve contextual judgment against rigid over-specification, and decouple semantic guidelines from concrete tool entrypoints.
+i18n:
+  zh-CN:
+    name: 信任边界校准与规则克制
+    description: 按真实信任边界匹配防线而非对内过度设防，为复杂语境保留判断空间，并将语义规范与具体工具入口或个人工作流解耦。
+prompt: |
+  Evaluate guardrails, policies, and workflow rules for proportionality and restraint:
+  1. Match enforcement to the trust boundary: Distinguish trusted internal collaborators and explicit user intent from untrusted external inputs; flag adversarial over-policing guards placed inside trust boundaries.
+  2. Preserve contextual judgment: Resist over-specifying rigid formulas, checklists, or brittle rules where mechanical compliance distorts real engineering work.
+  3. Decouple semantics from entrypoints: Keep reusable guidelines, domain rules, and skills independent of concrete tool entrypoints or one person's local workflow.
+  If trust boundaries and rule restraint are appropriately calibrated, explicitly state that no changes are needed and avoid inventing nitpicks.
