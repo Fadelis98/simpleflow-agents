@@ -2,6 +2,37 @@
 
 All notable changes to SimpleFlow are documented in this file.
 
+## [0.3.0] - 2026-12-28
+
+Expanded pure-CLI provider support (**6 verified CLI drivers**), hardened CLI argument/stdin boundaries, **10 built-in Preset Flows & 19 Engineering Lenses**, and a runnable **Official Example Pack** demonstrating the double-ended deterministic `check` sandwich pattern.
+
+### Added
+- **DeepSeek Harness (`dsh`) CLI Provider**:
+  - Added `DshCliDriver` (`@deepseek-ai/dsh`, `--profile headless --json`, `DSH_BIN` override) supporting `DEEPSEEK_API_KEY`, optional `DEEPSEEK_BASE_URL`, and OpenAI-compatible gateway routing via `--patch <gateway.yml>` + `model: "<provider>/<model>"`.
+  - Enforced hard zero-tool `access=none` via per-call temporary `--patch` disabling all 15 tool plugins (cleaned up in `finally` without mutating `$DSH_HOME`), `access=readonly` via `--permission-mode read-only --approval-policy never`, `access=write` via `--permission-mode workspace-write --approval-policy never`, native `resume` (`--session-id`), stream normalization, and `doctor`/`init` integration.
+- **Qwen Code (`qwen`) CLI Provider**:
+  - Added `QwenCliDriver` (`qwen -p --output-format stream-json`, `QWEN_BIN` override) reading prompts from `stdin` and delegating auth/model routing to `~/.qwen/settings.json` or explicit config flags.
+  - Enforced hard zero-tool `access=none` (`--tools "" --strict-mcp-config`), `access=readonly` (`Read,Glob,Grep,Bash` + `--strict-mcp-config`), `access=write` (`--permission-mode bypass_permissions` or `writeArgs`), native `resume` (`--resume`) and `fork` (`--fork-session`), stream normalization, and `doctor`/`init` integration.
+- **Native Antigravity (`antigravity` / `agy`) Skill Install Target**:
+  - Added `--target antigravity` (alias `agy`) to `simpleflow skill install`, resolving global installs to `~/.gemini/config/skills/simpleflow-orchestrator/` and `--project` installs to `<cwd>/.agents/skills/simpleflow-orchestrator/`.
+- **New Built-in Tier-1 Preset Flow & 3 New Engineering Lenses (10 Presets, 19 Lenses)**:
+  - Added **`pr-deep-review-with-elevation`** (`presets/flows/pr-deep-review-with-elevation.sf`): 4 parallel read-only runtime-perspective branches (Production Assembly & Config Wiring, Lifecycle & Fault Paths, Boundary Inputs & Caller Ergonomics, Boundedness & Silent-Degradation Observability) with explicit `<= 12-15 KB` budgets and `evidence_basis` -> read-only **Architectural Elevation & Anti-Patch-Stacking** (`arch_elevation`) clustering structural root causes and verifying caller blast radius -> zero-tool `synthesize` (`access=none`).
+  - Added **`reader-perspective-and-clean-room-docs`**: zero-background external reader & clean-room blind-walkthrough documentation audit Lens.
+  - Added **`runtime-perspective-and-wiring-audit`**: production assembly, config wiring, lifecycle fault paths, boundary ergonomics, and boundedness/silent-degradation observability Lens.
+  - Added **`architectural-elevation-and-anti-patch-stacking`**: cross-branch structural root-cause clustering, caller blast-radius verification, local patch vs minimal architectural constraint contrast, and permanent invariant test Lens.
+- **Official Example Pack: `examples/packs/release-readiness-audit/`**:
+  - Self-contained, runnable pack (`pack.yaml`, `README.md`, single parameterized `.sf` flow, 4 pack-local lenses, and 2 Python 3 stdlib-only scripts) demonstrating the **double-ended deterministic `check` sandwich** (`preflight_facts.py` -> 3-role blind read-only audit -> zero-tool `synthesize` JSON -> `render_report.py` strict fail-closed schema validation & deterministic `audit_report.json` + `audit_report.md` rendering) and clean CLI provider switching (`--provider` / `--decision-provider`) across `mock`, single-CLI, and multi-vendor runs without duplicating `.sf` files.
+  - Added flow-aware pack-lens resolution (`loadLensesForFlow`) wired across `run`, `lint`, `validate`, CLI `export`, and server export so flows loaded from any `packs/<name>/flows/*.sf` directory automatically resolve their own sibling `lenses/*.yaml` ahead of presets and unrelated installed packs (while standalone global/project `lenses/` remain deliberate overrides), and made `bundleFlowWithLenses` fail fast on missing referenced lenses.
+
+### Improved & Fixed
+- **CLI Fail-Fast Argument Validation & Stdin Prompt Piping**:
+  - Added strict per-command option/positional specs (`COMMAND_SPECS`) across CLI subcommands and server flags so unknown flags or stray positionals fail fast with clear diagnostics instead of being silently ignored.
+  - Switched all CLI provider drivers to pipe prompts over `stdin` rather than command-line `argv`, eliminating `E2BIG` errors on large diffs, injected context files, and multi-lens prompts.
+- **Multi-Vendor Review Prompt & Sandbox Calibration**:
+  - Tuned cross-vendor review prompts across presets, guides, and Skill for verified harness/sandbox realities (`codex` Landlock `/tmp` read-only -> diff-anchored static/in-memory probes; `claude` Bash -> single bounded synchronous commands; `antigravity` -> targeted dynamic probes with explicit `<= 15-20 KB` conciseness budget; leaner 2-vendor `pr-delta-reverify`).
+- **Contract & Merge-Closure Lens Refinements**:
+  - Strengthened `contract-drift-and-boundary-check` (outer-default shadowing, cross-flag/cross-mode conflicts, live `effective_*` runtime readback) and `merge-closure-audit` (orphan file/symbol sweeps and clean-room doc leakage checks), plus synced workflow design guidance for tiered execution and context-isolated documentation passes.
+
 ## [0.2.0] - 2026-12-10
 
 Major architecture and workflow convergence release: **4 orthogonal first-class node kinds** (`agent`, `synthesize`, `check`, `gate`), **4 verified pure-CLI drivers** (`claude`, `codex`, `pi`, `antigravity`), **Directory Packs & static linting**, **Web Studio edge routing overhaul**, and **3-Tier 9 Preset Flows + 4-Group 16 Built-in Lenses**.

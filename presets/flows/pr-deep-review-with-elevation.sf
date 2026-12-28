@@ -1,0 +1,63 @@
+# Tier 1 — Headless Deep Runtime Review with Architectural Elevation (Gate-Free, Exits 0)
+# 4 orthogonal read-only runtime-perspective branches -> read-only Architectural Elevation & Anti-Patch-Stacking
+# -> zero-tool synthesis (`access=none`).
+# Uses default providers so single-CLI and `--provider mock` work out of the box.
+# To run cross-vendor, assign `provider=` per branch (e.g. `codex`, `claude`, `antigravity`, `qwen`, `dsh`)
+# and a zero-tool-capable provider (`claude`, `qwen`, `dsh`, `pi`, or `antigravity`) on `synth`.
+
+flow pr-deep-review-with-elevation "Deep Runtime Review + Architectural Elevation"
+desc "Tier 1 headless review: 4 parallel runtime-perspective read-only branches -> read-only architectural elevation & anti-patch-stacking -> zero-tool synthesis."
+concurrency 4
+
+node rev_wiring agent name="Production Assembly & Config Wiring" readonly lenses=[runtime-perspective-and-wiring-audit, contract-drift-and-boundary-check, evidence-and-provenance-honesty] """
+Perform a read-only production assembly and config-wiring audit of the target diff and its directly affected entrypoints.
+Trace real bootstrap, dependency wiring, CLI/env/config precedence, default shadowing, and Mock-vs-Real parity end-to-end.
+Tag every finding with `evidence_basis` (`direct_verification | static_inference | visibility_limit`) and exact `file:line`.
+Keep the output concise (target <= 6,000 characters so downstream `~>` handoffs receive the full report without 8,000-char clipping): evidence-only with minimal repro snippets; never dump long raw code blocks or full logs.
+Target focus: {{input.task}}
+"""
+
+node rev_faults agent name="Lifecycle & Fault Paths" readonly lenses=[runtime-perspective-and-wiring-audit, root-cause-and-fail-fast, spec-completeness-audit] """
+Perform a read-only lifecycle and fault-path audit of the target diff and directly affected state transitions.
+Focus on partial initialization, timeout/cancellation propagation, retry idempotency, lock/handle cleanup, concurrency interleavings, and crash/restart recovery.
+Tag every finding with `evidence_basis` (`direct_verification | static_inference | visibility_limit`) and exact `file:line`.
+Keep the output concise (target <= 6,000 characters so downstream `~>` handoffs receive the full report without 8,000-char clipping): evidence-only with minimal repro snippets; never dump long raw code blocks or full logs.
+Target focus: {{input.task}}
+"""
+
+node rev_ergonomics agent name="Boundary Inputs & Caller Ergonomics" readonly lenses=[runtime-perspective-and-wiring-audit, observable-verification-and-negative-control, evidence-and-provenance-honesty] """
+Perform a read-only boundary-input and caller-ergonomics audit of the target diff and its public interfaces.
+Focus on malformed/empty/extreme inputs, error diagnostic clarity, cross-flag/cross-mode conflicts, surprising defaults, and observable verification / negative controls.
+Tag every finding with `evidence_basis` (`direct_verification | static_inference | visibility_limit`) and exact `file:line`.
+Keep the output concise (target <= 6,000 characters so downstream `~>` handoffs receive the full report without 8,000-char clipping): evidence-only with minimal repro snippets; never dump long raw code blocks or full logs.
+Target focus: {{input.task}}
+"""
+
+node rev_boundedness agent name="Boundedness & Silent-Degradation Observability" readonly lenses=[runtime-perspective-and-wiring-audit, long-term-health, observable-verification-and-negative-control] """
+Perform a read-only boundedness and silent-degradation observability audit of the target diff.
+Focus on unbounded queues/caches/maps/buffers/logs, resource exhaustion, swallowed errors, and silent fallback paths lacking observable status, metrics, or diagnostics.
+Tag every finding with `evidence_basis` (`direct_verification | static_inference | visibility_limit`) and exact `file:line`.
+Keep the output concise (target <= 6,000 characters so downstream `~>` handoffs receive the full report without 8,000-char clipping): evidence-only with minimal repro snippets; never dump long raw code blocks or full logs.
+Target focus: {{input.task}}
+"""
+
+node arch_elevation agent name="Architectural Elevation & Anti-Patch-Stacking" readonly lenses=[architectural-elevation-and-anti-patch-stacking, abstraction-level-check, mechanism-over-prompt, test-value-curation] """
+Inspect the four upstream runtime-perspective review reports alongside the actual repository codebase (read-only):
+1. Cluster overlapping or related findings across branches by shared structural root cause rather than keeping them as disconnected local patches.
+2. Verify real caller blast radius and migration cost directly in the codebase before proposing any structural constraint.
+3. For each structural cluster, contrast the localized patch vs the minimal architectural constraint/invariant, and state explicitly when a local fix is genuinely sufficient.
+4. Recommend concise permanent invariant tests that lock out the entire failure class where warranted.
+Tag every claim with `evidence_basis` (`direct_verification | static_inference | visibility_limit`) and keep output concise (target <= 12-15 KB).
+Target focus: {{input.task}}
+"""
+
+node synth synthesize name="Synthesize Elevated Findings" from=[rev_wiring, rev_faults, rev_ergonomics, rev_boundedness, arch_elevation] access=none lenses=[tradeoff-over-patching, signal-and-impact-calibration, trust-boundary-and-restraint] """
+Merge the four runtime-perspective reviews and the architectural elevation analysis into deduplicated SynthesizeResult buckets:
+`actionable`, `tradeoffs` (always fill `conflictSummary` when perspectives disagree or when local patch vs structural constraint is an owner choice), `scopeRisks`, and `noopNotes`.
+- Preserve structural root-cause clusters and permanent invariant test recommendations from `arch_elevation`; do NOT flatten a verified structural fracture back into disconnected local patches.
+- NEVER place `nit` items in `actionable`; downgrade nits and theoretical concerns to `noopNotes` or drop them.
+- Preserve branch attribution and `evidence_basis` (`direct_verification | static_inference | visibility_limit`) on every `actionable` and `tradeoff` item, with self-contained scenario contrast for 30-second triage.
+"""
+
+[rev_wiring, rev_faults, rev_ergonomics, rev_boundedness] -> arch_elevation -> synth
+[rev_wiring, rev_faults, rev_ergonomics, rev_boundedness] ~> arch_elevation

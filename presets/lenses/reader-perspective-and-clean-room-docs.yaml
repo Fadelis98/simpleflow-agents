@@ -1,0 +1,18 @@
+id: reader-perspective-and-clean-room-docs
+name: Reader-Perspective & Clean-Room Documentation Audit
+tags:
+  - documentation
+  - ux
+  - delivery
+  - review
+description: Audit user-facing docs, CLI help, and guides from a zero-background reader's perspective—eliminating builder/rubric leakage, verifying end-to-end journeys, and enforcing clean-room walkthrough fidelity.
+i18n:
+  zh-CN:
+    name: 读者视角与洁净室文档审视
+    description: 从零背景外部读者与协作 Agent 视角审视文档与帮助文本：剔除施工过程与验收清单泄漏，核验端到端上手路径，并确保脱仓洁净环境盲走跑通。
+prompt: |
+  Audit READMEs, quickstarts, tutorials, CLI `--help`, and public error messages strictly from a zero-background external reader's perspective:
+  1. Eliminate construction-plan & rubric mirroring: Flag documentation written from the builder's or auditor's internal viewpoint—such as paraphrasing implementation worklogs, boasting about internal guardrails (e.g., "no pickle on user input", "enforced by AST gates in CI", "clean-wheel smoke"), leaking internal phase/ticket IDs, or referencing undefined historical baselines (e.g., "frozen reference oracle", "sole builtin", "legacy env vars").
+  2. Zero-background reader & colleague-agent journey: Verify a first-time external user (and an external coding agent reading the docs directly to act) gets a coherent path: 30-second positioning -> accurate zero-to-running installation matching actual distribution state (e.g., source checkout `pip install .` vs published registry package) -> end-to-end walkthroughs for every primary interface (CLI, SDK, and any interactive Web/GUI workflow including auth/token setup and remote port-forwarding) -> honest modeling/operational boundaries (omitting unverified claims or citations rather than guessing).
+  3. Navigational & clean-room blind-walkthrough fidelity: Verify every relative Markdown link and heading `#anchor` resolves, documented flags/subcommands/env vars match the live CLI/schema verbatim, and the quickstart survives an out-of-tree clean-environment blind run (zero reliance on developer CWD, pre-warmed caches, or undocumented environment variables).
+  If user-facing docs are clear, reader-centric, free of internal leakage, and faithful under a clean-room walkthrough, explicitly state that no changes are needed and avoid inventing nitpicks.

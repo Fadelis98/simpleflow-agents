@@ -1,0 +1,53 @@
+# Official Example Pack Flow: Double-Ended `check` Sandwich + Parameterized Multi-Role Blind Audit
+# Uses your configured default providers (no hardcoded `mock`), so one `.sf` file switches cleanly via CLI flags:
+#   - Zero-key smoke run: simpleflow run --flow .../release-readiness-audit.sf --provider mock --decision-provider mock --input-json '{"task":"..."}'
+#   - Single-CLI mode:    --provider claude --decision-provider claude  (or qwen / dsh / pi / antigravity)
+#   - 2-vendor mode:      --provider codex --decision-provider claude
+#   - 3-vendor mode:      install pack into ~/.simpleflow/packs/, pin per-node `provider=` on the 3 audit roles, and pass --decision-provider claude
+
+flow release-readiness-audit "Release Readiness Audit (Double-Ended Check Sandwich)"
+desc "Double-ended deterministic check sandwich: preflight facts check -> 3-role blind read-only audit -> zero-tool JSON synthesis -> strict validation & deterministic report rendering."
+concurrency 3
+
+node preflight_facts check name="Preflight Repository Facts" cmd=["python3", "{{pack.resources}}/preflight_facts.py"] timeout=60000 schema=JsonObject
+
+node audit_docs_release agent name="Release & Docs QA Auditor" readonly lenses=[release-docs-qa] """
+Perform an independent, clean-room read-only Release & Documentation QA audit of the target repository.
+Use the injected deterministic `preflight_facts` context as ground truth for file inventory and artifact presence instead of recounting files manually.
+If `preflight_facts` reports `partial: true` with `skippedPaths`, do NOT infer absence for any skipped path; mark that area as `visibility_limit`.
+Tag every finding with `evidence_basis` (`direct_verification | static_inference | visibility_limit`) and exact `file:line`.
+Keep output concise (target <= 12-15 KB): evidence-only; never dump full files or raw logs.
+Audit scope: {{input.task}}
+"""
+
+node audit_engineering agent name="Engineering Quality Auditor" readonly lenses=[engineering-quality-audit] """
+Perform an independent, clean-room read-only Engineering Quality & Reproducibility audit of the target repository.
+Use the injected deterministic `preflight_facts` context as ground truth for repository structure, test files, and CI manifests.
+If `preflight_facts` reports `partial: true` with `skippedPaths`, do NOT infer absence for any skipped path; mark that area as `visibility_limit`.
+Tag every finding with `evidence_basis` (`direct_verification | static_inference | visibility_limit`) and exact `file:line`.
+Keep output concise (target <= 12-15 KB): evidence-only; never dump full files or raw logs.
+Audit scope: {{input.task}}
+"""
+
+node audit_contracts agent name="Adversarial Contract & Edge-Case Auditor" readonly lenses=[adversarial-contract-audit] """
+Perform an independent, clean-room read-only Adversarial Contract & Edge-Case audit of the target repository.
+Use the injected deterministic `preflight_facts` context as ground truth for manifests and public entrypoints.
+If `preflight_facts` reports `partial: true` with `skippedPaths`, do NOT infer absence for any skipped path; mark that area as `visibility_limit`.
+Tag every finding with `evidence_basis` (`direct_verification | static_inference | visibility_limit`) and exact `file:line`.
+Keep output concise (target <= 12-15 KB): evidence-only; never dump full files or raw logs.
+Audit scope: {{input.task}}
+"""
+
+node synth synthesize name="Synthesize Structured Audit JSON" from=[audit_docs_release, audit_engineering, audit_contracts] access=none schema=JsonObject lenses=[release-report-synthesis] """
+Merge the three independent blind audit reports and deterministic `preflight_facts` context into ONE strict JSON object with keys:
+`verdict` (`PASS | MINOR_FIX | NEEDS_HUMAN_TRADEOFF | MAJOR_REWORK`), `summary`, `actionable`, `tradeoffs`, `scopeRisks`, and `noopNotes`.
+Each item in `actionable`, `tradeoffs`, and `scopeRisks` must contain non-empty `id`, `title`, `detail` (including `evidence_basis`), `severity` (`blocker | suggestion | nit`), and `sources`.
+NEVER place `severity: "nit"` inside `actionable`. Do NOT write Markdown or files—downstream `render_report` validates and renders `audit_report.json` + `audit_report.md` deterministically.
+"""
+
+node render_report check name="Validate & Render Audit Reports" cmd=["python3", "{{pack.resources}}/render_report.py"] timeout=60000 schema=JsonObject
+
+preflight_facts -> [audit_docs_release, audit_engineering, audit_contracts] when="steps.preflight_facts.ok" label="Preflight OK"
+[audit_docs_release, audit_engineering, audit_contracts] -> synth -> render_report
+
+preflight_facts ~> [audit_docs_release, audit_engineering, audit_contracts, synth]

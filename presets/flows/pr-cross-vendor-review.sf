@@ -8,18 +8,22 @@ desc "Tier 1 headless review: 3-vendor read-only clean-room lenses (antigravity 
 node rev_arch agent name="Architecture & Boundary Review (Antigravity)" provider=antigravity readonly lenses=[abstraction-level-check, long-term-health, mechanism-over-prompt, contract-drift-and-boundary-check] """
 Perform a read-only architectural, structural-simplicity, and mechanism review of the target PR/diff.
 Focus on module boundaries, abstraction layers, mechanism-over-prompt gaps, long-term health tradeoffs, and external contract boundaries.
+When feasible without modifying workspace files, run concise, targeted lightweight dynamic runtime probes on key changed paths to surface hidden edge-case behavior.
+Keep the output concise (target <= 15-20 KB): evidence-only with file:line citations and minimal reproduction snippets; never dump long raw code blocks or full logs.
 Target focus: {{input.task}}
 """
 
 node rev_contract agent name="Contract & Spec Falsification (Codex)" provider=codex readonly lenses=[contract-drift-and-boundary-check, spec-completeness-audit, root-cause-and-fail-fast, observable-verification-and-negative-control] """
 Perform a read-only contract and spec falsification audit anchored strictly to `git diff` and the directly affected interfaces, schemas, and call sites.
-Do NOT roam unrelated parts of the repository. Focus on protocol/schema drift, Mock-vs-Real parity, missed failure/recovery transitions, and root-cause fail-fast gaps.
+Do NOT roam unrelated parts of the repository. Focus on protocol/schema drift, Mock-vs-Real parity, state-machine timing, concurrency/lease interleavings, upgrade/contract compatibility, missed failure/recovery transitions, and root-cause fail-fast gaps.
+Align with the OS read-only sandbox (which also mounts `/tmp` read-only): rely on static call-chain analysis and zero-disk in-memory probes (e.g., `python3 -c` / `node -e` with no file writes); do NOT waste turns running disk-writing test runners (such as `pytest` writing cache/temp files) or creating temporary files.
 Target focus: {{input.task}}
 """
 
 node rev_reliability agent name="Reliability, Evidence & Closure Review (Claude)" provider=claude readonly lenses=[root-cause-and-fail-fast, evidence-and-provenance-honesty, test-value-curation, merge-closure-audit] """
 Perform a read-only reliability, evidence-honesty, test-value, and merge-closure review of the target PR/diff.
 Verify claim-vs-reality parity, root-cause error handling, high-signal contract tests, and clean doc/spec/script closure.
+When running verification or test commands in Bash, execute single bounded synchronous commands with explicit timeouts—NEVER write custom background `while`/`sleep` polling loops. Always emit the full final structured review body.
 Target focus: {{input.task}}
 """
 

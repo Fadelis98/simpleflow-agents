@@ -41,7 +41,7 @@ function loadPresetFlows(): Array<{ file: string; flow: Flow }> {
     .readdirSync(PRESETS_DIR)
     .filter((f) => f.endsWith(".sf"))
     .sort();
-  assert.ok(files.length >= 9, `Expected >= 9 preset flows, found ${files.length}`);
+  assert.ok(files.length >= 10, `Expected >= 10 preset flows, found ${files.length}`);
   return files.map((file) => {
     const raw = fs.readFileSync(path.join(PRESETS_DIR, file), "utf8");
     return { file, flow: parseFlowScript(raw) };
@@ -82,7 +82,7 @@ test("SimpleNode defines primary main-out handle before all side-* handles", () 
   );
 });
 
-test("all 9 presets bind forward edges to main-out/main-in, avoid node piercing on back-edges, and keep labels collision-free in TB & LR", () => {
+test("all 10 presets bind forward edges to main-out/main-in, avoid node piercing on back-edges, and keep labels collision-free in TB & LR", () => {
   const presets = loadPresetFlows();
 
   for (const { file, flow } of presets) {

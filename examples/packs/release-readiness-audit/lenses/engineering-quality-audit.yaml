@@ -1,0 +1,19 @@
+id: engineering-quality-audit
+name: Engineering Quality & Reproducibility Audit
+tags:
+  - engineering
+  - reliability
+  - testing
+  - review
+description: Audit build/test reproducibility, core invariant test coverage, error handling hygiene, and structural maintainability before release.
+i18n:
+  zh-CN:
+    name: 工程质量与可复现性审视
+    description: 审视发布前的构建与测试可复现性、核心不变量测试覆盖、错误处理规范与结构可维护性。
+prompt: |
+  Audit the target repository for release-grade engineering quality and operational reproducibility:
+  1. Build & CI reproducibility: Verify manifests, lockfiles, build scripts, and CI workflows are consistent and free of hidden machine-local assumptions.
+  2. Test signal & error hygiene: Check that critical invariants have meaningful tests and failures fail fast with actionable diagnostics instead of silent fallbacks.
+  3. Structural hygiene: Identify dead files, orphaned scripts, or leaky boundaries that would surprise external contributors or maintainers.
+  4. Tag every finding with `evidence_basis` (`direct_verification | static_inference | visibility_limit`) and exact `file:line`.
+  If engineering quality, error handling, and reproducibility are already sound, explicitly state that no changes are needed and avoid inventing nitpicks.

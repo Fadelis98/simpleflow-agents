@@ -149,7 +149,7 @@ export class ClaudeCliDriver implements ProviderDriver {
     );
 
     const effectivePrompt = applyReadonlyPromptConstraint(req.prompt, effectiveAccess);
-    const args: string[] = ["-p", effectivePrompt, "--output-format", "stream-json", "--verbose"];
+    const args: string[] = ["-p", "--output-format", "stream-json", "--verbose"];
     const model = req.model ?? this.config?.model;
     if (model) args.push("--model", model);
 
@@ -170,6 +170,7 @@ export class ClaudeCliDriver implements ProviderDriver {
       bin,
       args,
       cwd: req.cwd,
+      stdin: effectivePrompt,
       timeoutMs: req.timeoutMs ?? this.config?.timeoutMs ?? 0,
       idleTimeoutMs: req.idleTimeoutMs ?? this.config?.idleTimeoutMs ?? 1_800_000,
       signal: req.signal,

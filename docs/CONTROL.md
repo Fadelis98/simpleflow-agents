@@ -5,13 +5,13 @@
 
 ## Active Objective
 
-Public baseline **v0.2.0**: 4 orthogonal node kinds (`agent`, `synthesize`, `check`, `gate`), 4 verified pure-CLI coding agent drivers (`claude`, `codex`, `pi`, `antigravity`), 3-Tier 9 curated preset flows & 4-Group 16 built-in engineering Lenses, Directory Packs & static linting (`simpleflow lint`), explicit context edges (`~>`), multi-project local control plane & React Flow Studio, onboarding CLI (`doctor`/`init`/`ui`/`skill`), and relocatable release packaging.
+Public baseline **v0.3.0**: 4 orthogonal node kinds (`agent`, `synthesize`, `check`, `gate`), 6 verified pure-CLI coding agent drivers (`claude`, `codex`, `pi`, `antigravity`, `dsh`, `qwen`), 3-Tier 10 curated preset flows & 4-Group 19 built-in engineering Lenses, Directory Packs & official example pack (`examples/packs/release-readiness-audit/`) with static linting (`simpleflow lint`), explicit context edges (`~>`), multi-project local control plane & React Flow Studio, onboarding CLI (`doctor`/`init`/`ui`/`skill`), and relocatable release packaging.
 
 ## Release Milestones
 
 | Milestone | Scope | Owned Paths | Gate | Status |
 | :--- | :--- | :--- | :--- | :--- |
-| **v0.2.0** | Public release of SimpleFlow (`core`, `cli`, `server`, `web`, `presets`, `skills`, onboarding & release bundler) | `packages/**`, `presets/**`, `skills/**`, `scripts/**`, `docs/**`, `README.md`, `README.zh-CN.md` | `HUMAN_GATE: G-RELEASE` | `DONE` |
+| **v0.3.0** | Public release of SimpleFlow (`core`, `cli`, `server`, `web`, `presets`, `examples`, `skills`, onboarding & release bundler) | `packages/**`, `presets/**`, `examples/**`, `skills/**`, `scripts/**`, `docs/**`, `README.md`, `README.zh-CN.md` | `HUMAN_GATE: G-RELEASE` | `DONE` |
 
 ## Gate Definitions
 

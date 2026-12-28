@@ -5,8 +5,13 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test, { after, before } from "node:test";
 import {
+  bundleFlowWithLenses,
   loadConfig,
   loadFlowByRef,
+  loadLenses,
+  loadLensesForFlow,
+  mergeFlowPackLenses,
+  parseFlowScript,
   ProviderRegistry,
   SimpleFlowRunner,
   type DriverInvokeRequest,
@@ -172,5 +177,84 @@ review_gate -> check_two when="steps.review_gate.action == 'approve'"
     assert.equal(legacyForked.flowPack, "pqc-qa");
     assert.equal(legacyForked.flowResourcesDir, packRes);
     assert.equal(legacyForked.steps.check_one?.ok, true);
+  });
+});
+
+test("pack lenses: flow's own sibling pack beats unrelated/stale installed packs, while standalone overrides win; bundleFlowWithLenses fails fast on missing lenses", async () => {
+  await withTempDir((dir) => {
+    const fakeHome = join(dir, "home");
+    const repo = join(dir, "repo");
+    const externalPackDir = join(dir, "examples", "packs", "audit-pack");
+    const externalFlowsDir = join(externalPackDir, "flows");
+    const externalLensesDir = join(externalPackDir, "lenses");
+    const staleOtherPackLenses = join(fakeHome, "packs", "unrelated-pack", "lenses");
+    const staleSamePackLenses = join(fakeHome, "packs", "audit-pack", "lenses");
+
+    mkdirSync(repo, { recursive: true });
+    mkdirSync(externalFlowsDir, { recursive: true });
+    mkdirSync(externalLensesDir, { recursive: true });
+    mkdirSync(staleOtherPackLenses, { recursive: true });
+    mkdirSync(staleSamePackLenses, { recursive: true });
+
+    const writeLens = (filePath: string, prompt: string) => {
+      writeFileSync(
+        filePath,
+        `id: shared-pack-lens\nname: Shared Lens\ntags: [audit]\ndescription: Test lens\nprompt: ${prompt}\n`,
+        "utf8"
+      );
+    };
+
+    writeLens(join(staleOtherPackLenses, "shared-pack-lens.yaml"), "STALE_UNRELATED_PACK");
+    writeLens(join(staleSamePackLenses, "shared-pack-lens.yaml"), "STALE_INSTALLED_SAME_PACK");
+    writeLens(join(externalLensesDir, "shared-pack-lens.yaml"), "FLOW_OWN_SIBLING_PACK");
+
+    const flowPath = join(externalFlowsDir, "audit.sf");
+    writeFileSync(
+      flowPath,
+      'flow audit-flow "Audit"\nnode a agent readonly lenses=[shared-pack-lens] "Inspect"\n',
+      "utf8"
+    );
+
+    const flow = loadFlowByRef(flowPath, { cwd: repo });
+
+    // 1. Flow's own sibling pack lens beats both unrelated and stale installed packs
+    const resolved = loadLensesForFlow(flow, { cwd: repo, homeDir: fakeHome });
+    assert.equal(resolved.find((l) => l.id === "shared-pack-lens")?.prompt.trim(), "FLOW_OWN_SIBLING_PACK");
+
+    const merged = mergeFlowPackLenses(loadLenses({ cwd: repo, homeDir: fakeHome }), flow);
+    assert.equal(merged.find((l) => l.id === "shared-pack-lens")?.prompt.trim(), "FLOW_OWN_SIBLING_PACK");
+
+    // 2. Standalone global override (~/.simpleflow/lenses/) deliberately wins over pack lens
+    const globalStandalone = join(fakeHome, "lenses");
+    mkdirSync(globalStandalone, { recursive: true });
+    writeLens(join(globalStandalone, "shared-pack-lens.yaml"), "STANDALONE_GLOBAL_OVERRIDE");
+    const withGlobalOverride = loadLensesForFlow(flow, { cwd: repo, homeDir: fakeHome });
+    assert.equal(
+      withGlobalOverride.find((l) => l.id === "shared-pack-lens")?.prompt.trim(),
+      "STANDALONE_GLOBAL_OVERRIDE"
+    );
+
+    // 3. Standalone project override (<repo>/.simpleflow/lenses/) has highest precedence
+    const projectStandalone = join(repo, ".simpleflow", "lenses");
+    mkdirSync(projectStandalone, { recursive: true });
+    writeLens(join(projectStandalone, "shared-pack-lens.yaml"), "STANDALONE_PROJECT_OVERRIDE");
+    const withProjectOverride = loadLensesForFlow(flow, { cwd: repo, homeDir: fakeHome });
+    assert.equal(
+      withProjectOverride.find((l) => l.id === "shared-pack-lens")?.prompt.trim(),
+      "STANDALONE_PROJECT_OVERRIDE"
+    );
+
+    // 4. bundleFlowWithLenses succeeds when lenses exist and fails fast when a referenced lens is missing
+    const bundled = bundleFlowWithLenses(flow, resolved);
+    assert.match(bundled, /lens shared-pack-lens/);
+    assert.match(bundled, /FLOW_OWN_SIBLING_PACK/);
+
+    const missingFlow = parseFlowScript(
+      'flow missing-lens-flow\nnode a agent readonly lenses=[does-not-exist] "Inspect"\n'
+    );
+    assert.throws(
+      () => bundleFlowWithLenses(missingFlow, resolved),
+      /Cannot bundle lenses for flow 'missing-lens-flow': missing referenced lens\(es\): \[does-not-exist\]/
+    );
   });
 });

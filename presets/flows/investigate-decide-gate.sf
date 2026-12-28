@@ -33,16 +33,20 @@ Do NOT choose an unresolved design option or pre-judge the tradeoffs.
 node rev_arch agent name="Architecture & Restraint Lens (Antigravity)" readonly provider=antigravity mode=fresh lenses=[decision-framing, abstraction-level-check, long-term-health, trust-boundary-and-restraint] """
 Independently evaluate the framed brief from an architecture, structural-simplicity, and trust-boundary perspective.
 Identify real constraints, abstraction mismatches, and explicit design options with tradeoffs without deciding for the human owner.
+When helpful without modifying workspace files, run concise, targeted lightweight dynamic runtime probes on key paths to confirm factual behavior.
+Keep the output concise (target <= 15-20 KB): evidence-only with file:line citations and minimal snippets; never dump long raw code blocks or full logs.
 """
 
 node rev_impl agent name="Premise & Contract Falsification Lens (Codex)" readonly provider=codex mode=fresh lenses=[decision-framing, premise-and-overfitting-check, contract-drift-and-boundary-check, spec-completeness-audit] """
 Independently verify the framed brief against actual code, tests, and read-only git/contract signals in the workspace.
-Challenge implicit premises, catch overfitting or premature abstraction, and surface concrete spec/contract blind spots.
+Challenge implicit premises, catch overfitting or premature abstraction, and surface concrete state-machine, concurrency, upgrade-compatibility, and spec/contract blind spots.
+Align with the OS read-only sandbox (which also mounts `/tmp` read-only): rely on static call-chain analysis and zero-disk in-memory probes (e.g., `python3 -c` / `node -e` with no file writes); do NOT waste turns running disk-writing test runners or creating temporary files. Do NOT roam unrelated parts of the repository.
 """
 
 node rev_risk agent name="Evidence, Risk & Failure-Path Lens (Claude)" readonly provider=claude mode=fresh lenses=[decision-framing, evidence-and-provenance-honesty, root-cause-and-fail-fast, test-value-curation] """
 Independently audit factual provenance, failure modes, recovery/concurrency hazards, and verification gaps in the framed brief.
 Distinguish direct code/command verification from static inference and require concrete trigger conditions.
+When running verification or test commands in Bash, execute single bounded synchronous commands with explicit timeouts—NEVER write custom background `while`/`sleep` polling loops. Always emit the full final structured review body.
 """
 
 node synth synthesize name="Decision Synthesis" provider=claude from=[rev_arch, rev_impl, rev_risk] access=none lenses=[signal-and-impact-calibration, tradeoff-over-patching, trust-boundary-and-restraint] """

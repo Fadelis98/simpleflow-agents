@@ -7,7 +7,7 @@ import {
   loadConfig,
   loadFlowByRef,
   loadFlows,
-  loadLenses,
+  loadLensesForFlow,
   ProviderRegistry,
   resolveEffectiveAccess,
   resolvePresetsDir,
@@ -356,25 +356,30 @@ function lintFlow(
 
 export function handleLint(parsed: ParsedArgs): { exitCode: number; envelope: CliEnvelope; humanText: string } {
   const cwd = resolve(getStringFlag(parsed.flags, "cwd") ?? process.cwd());
-  const lintAll = getBoolFlag(parsed.flags, "all") || parsed.positionals.length === 0;
+  const explicitAll = getBoolFlag(parsed.flags, "all");
+  if (explicitAll && parsed.positionals.length > 0) {
+    throw new Error("Cannot combine '--all' with explicit flow path(s) for command 'lint'. Run 'simpleflow lint --help' for usage.");
+  }
+  const lintAll = explicitAll || parsed.positionals.length === 0;
   const config = loadConfig(cwd);
   const registry = new ProviderRegistry(config);
-  const lenses = loadLenses({ cwd });
   const findings: LintFinding[] = [];
 
   if (lintAll) {
     findings.push(...collectDuplicateWarnings(cwd));
     for (const flow of loadFlows({ cwd })) {
+      const flowLenses = loadLensesForFlow(flow, { cwd });
       findings.push(
-        ...lintFlow(flow, lenses, registry, config.defaultCodingProvider, config.defaultDecisionProvider, cwd)
+        ...lintFlow(flow, flowLenses, registry, config.defaultCodingProvider, config.defaultDecisionProvider, cwd)
       );
     }
   } else {
     for (const target of parsed.positionals) {
       try {
         const flow = loadFlowByRef(target, { cwd });
+        const flowLenses = loadLensesForFlow(flow, { cwd });
         findings.push(
-          ...lintFlow(flow, lenses, registry, config.defaultCodingProvider, config.defaultDecisionProvider, cwd)
+          ...lintFlow(flow, flowLenses, registry, config.defaultCodingProvider, config.defaultDecisionProvider, cwd)
         );
       } catch (err) {
         findings.push({

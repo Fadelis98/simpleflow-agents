@@ -3,6 +3,7 @@ import {
   loadConfig,
   loadFlows,
   loadLenses,
+  loadLensesForFlow,
   validateFlowDefinition,
   type CliEnvelope,
 } from "@simpleflow/core";
@@ -17,7 +18,7 @@ export function handleValidate(parsed: ParsedArgs): { exitCode: number; envelope
   const flowErrors: Array<{ flowId: string; errors: string[] }> = [];
   const flowWarnings: Array<{ flowId: string; warnings: Array<{ code: string; from: string; to: string; message: string }> }> = [];
   for (const flow of flows) {
-    const check = validateFlowDefinition(flow, lenses);
+    const check = validateFlowDefinition(flow, loadLensesForFlow(flow, { cwd }));
     if (!check.ok) {
       flowErrors.push({ flowId: flow.id, errors: check.errors });
     }

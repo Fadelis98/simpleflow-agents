@@ -7,18 +7,18 @@ import { resolveSkillFile } from "./env-probe.js";
 
 const SKILL_NAME = "simpleflow-orchestrator";
 
-type SkillTarget = "claude" | "codex" | "agents" | "custom";
+type SkillTarget = "claude" | "codex" | "antigravity" | "agents" | "custom";
 export type SkillInstallMode = "on-demand" | "proactive";
 
 const PROACTIVE_DESCRIPTION =
-  "Proactively orchestrate complex multi-stage software engineering tasks, cross-vendor clean-room reviews (`antigravity` + `codex` + `claude`), autonomous check-review-fix convergence, reusable Lens audits, pausable Gate checkpoints, and general delegation to external coding agents (`claude`, `codex`, `pi`, `antigravity`) via SimpleFlow (`simpleflow run` / `simpleflow call`). Prefer using SimpleFlow whenever independent verification, multi-perspective review, structured control flow, or delegating work to external coding agents outperforms a single-agent loop.";
+  "Proactively orchestrate complex multi-stage software engineering tasks, cross-vendor clean-room reviews (`antigravity` + `codex` + `claude`), autonomous check-review-fix convergence, reusable Lens audits, pausable Gate checkpoints, and general delegation to external coding agents (`claude`, `codex`, `pi`, `antigravity`, `dsh`, `qwen`) via SimpleFlow (`simpleflow run` / `simpleflow call`). Prefer using SimpleFlow whenever independent verification, multi-perspective review, structured control flow, or delegating work to external coding agents outperforms a single-agent loop.";
 
 const PROACTIVE_CALLOUT = [
   "## Proactive Orchestration Policy",
   "",
   "Evaluate non-trivial engineering, review, architecture-decision, or external-agent delegation requests for SimpleFlow fit before falling back to a single-agent loop:",
   "- Use a `.sf` preset or custom graph (`simpleflow run`) whenever the task benefits from independent multi-lens/cross-vendor review, bounded convergence loops, or Human Gate checkpoints.",
-  "- Use `simpleflow call <agent|synthesize>` when dispatching a focused single step to an external coding agent (`claude`, `codex`, `pi`, `antigravity`) with persisted logs and Lens injection.",
+  "- Use `simpleflow call <agent|synthesize>` when dispatching a focused single step to an external coding agent (`claude`, `codex`, `pi`, `antigravity`, `dsh`, `qwen`) with persisted logs and Lens injection.",
   "- Keep trivial single-file edits or quick Q&A in your normal loop; never force a heavy workflow when a direct answer is clearly simpler.",
 ].join("\n");
 
@@ -42,6 +42,17 @@ function parseSkillMode(raw: string | undefined): SkillInstallMode {
   throw new Error(`Invalid --mode '${raw}'. Supported modes: on-demand, proactive.`);
 }
 
+function parseSkillTarget(raw: string | undefined): SkillTarget {
+  const value = (raw ?? "claude").toLowerCase();
+  if (value === "agy") return "antigravity";
+  if (value === "claude" || value === "codex" || value === "antigravity" || value === "agents" || value === "custom") {
+    return value;
+  }
+  throw new Error(
+    `Invalid --target '${value}'. Supported targets: claude, codex, antigravity (alias: agy), agents, custom.`
+  );
+}
+
 function resolveInstallDir(
   target: SkillTarget,
   scope: "global" | "project",
@@ -61,6 +72,10 @@ function resolveInstallDir(
       return join(base, ".claude", "skills", SKILL_NAME);
     case "codex":
       return join(base, ".codex", "skills", SKILL_NAME);
+    case "antigravity":
+      return scope === "global"
+        ? join(homedir(), ".gemini", "config", "skills", SKILL_NAME)
+        : join(cwd, ".agents", "skills", SKILL_NAME);
     case "agents":
       return join(base, ".agents", "skills", SKILL_NAME);
   }
@@ -85,6 +100,20 @@ export function handleSkill(parsed: ParsedArgs): { exitCode: number; envelope: C
   const action = parsed.positionals[0] ?? "path";
   if (!["path", "print", "install"].includes(action)) {
     throw new Error(`Unknown skill action '${action}'. Use one of: path, print, install.`);
+  }
+
+  const allowedByAction: Record<string, ReadonlySet<string>> = {
+    path: new Set(["help", "json"]),
+    print: new Set(["help", "json", "mode"]),
+    install: new Set(["help", "json", "mode", "cwd", "target", "scope", "global", "project", "dir", "force", "dry-run"]),
+  };
+  const allowedFlags = allowedByAction[action]!;
+  for (const key of Object.keys(parsed.flags)) {
+    if (!allowedFlags.has(key)) {
+      throw new Error(
+        `Option '--${key}' is not supported for 'simpleflow skill ${action}'. Run 'simpleflow skill --help' for usage.`
+      );
+    }
   }
 
   const sourcePath = resolveSkillFile();
@@ -114,13 +143,7 @@ export function handleSkill(parsed: ParsedArgs): { exitCode: number; envelope: C
   }
 
   const cwd = resolve(getStringFlag(parsed.flags, "cwd") ?? process.cwd());
-  const rawTarget = (getStringFlag(parsed.flags, "target") ?? "claude").toLowerCase();
-  if (!["claude", "codex", "agents", "custom"].includes(rawTarget)) {
-    throw new Error(
-      `Invalid --target '${rawTarget}'. Supported targets: claude, codex, agents, custom.`
-    );
-  }
-  const target = rawTarget as SkillTarget;
+  const target = parseSkillTarget(getStringFlag(parsed.flags, "target"));
 
   const explicitScope = getStringFlag(parsed.flags, "scope");
   const useProject = getBoolFlag(parsed.flags, "project");

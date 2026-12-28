@@ -44,6 +44,12 @@ test("onboarding: doctor detects CLI binaries (including agy), non-executable fi
   const fakeAgy = join(fakeBinDir, "agy");
   writeFileSync(fakeAgy, "#!/usr/bin/env sh\necho agy\n", "utf8");
   chmodSync(fakeAgy, 0o755);
+  const fakeDsh = join(fakeBinDir, "dsh");
+  writeFileSync(fakeDsh, "#!/usr/bin/env sh\necho dsh\n", "utf8");
+  chmodSync(fakeDsh, 0o755);
+  const fakeQwen = join(fakeBinDir, "qwen");
+  writeFileSync(fakeQwen, "#!/usr/bin/env sh\necho qwen\n", "utf8");
+  chmodSync(fakeQwen, 0o755);
   const nonExecCodex = join(fakeBinDir, "codex");
   writeFileSync(nonExecCodex, "#!/usr/bin/env sh\necho codex\n", "utf8");
   chmodSync(nonExecCodex, 0o644);
@@ -56,6 +62,8 @@ test("onboarding: doctor detects CLI binaries (including agy), non-executable fi
       CODEX_BIN: undefined,
       PI_BIN: undefined,
       AGY_BIN: undefined,
+      DSH_BIN: undefined,
+      QWEN_BIN: undefined,
     });
     assert.equal(res.status, 0, res.stderr || res.stdout);
     const parsed = JSON.parse(res.stdout) as {
@@ -76,6 +84,14 @@ test("onboarding: doctor detects CLI binaries (including agy), non-executable fi
     assert.equal(agyProbe?.bin, "agy");
     assert.equal(agyProbe?.available, true);
     assert.equal(agyProbe?.resolvedPath, fakeAgy);
+    const dshProbe = parsed.data.cliProviders.find((p) => p.id === "dsh");
+    assert.equal(dshProbe?.bin, "dsh");
+    assert.equal(dshProbe?.available, true);
+    assert.equal(dshProbe?.resolvedPath, fakeDsh);
+    const qwenProbe = parsed.data.cliProviders.find((p) => p.id === "qwen");
+    assert.equal(qwenProbe?.bin, "qwen");
+    assert.equal(qwenProbe?.available, true);
+    assert.equal(qwenProbe?.resolvedPath, fakeQwen);
     const codexProbe = parsed.data.cliProviders.find((p) => p.id === "codex");
     assert.equal(codexProbe?.available, false);
     assert.equal(codexProbe?.status, "not_executable");
@@ -96,6 +112,8 @@ test("onboarding: doctor detects CLI binaries (including agy), non-executable fi
       CODEX_BIN: undefined,
       PI_BIN: undefined,
       AGY_BIN: undefined,
+      DSH_BIN: undefined,
+      QWEN_BIN: undefined,
     });
     assert.equal(piRes.status, 0);
     const piParsed = JSON.parse(piRes.stdout) as {
@@ -254,6 +272,60 @@ test("onboarding: ui loopback guard, IPv6/port validation, and skill install wor
       runCli(["skill", "install", "--target", "custom", "--dir", installDestRoot, "--force", "--json"]).status,
       0
     );
+
+    // Native Antigravity target (and 'agy' alias): global -> ~/.gemini/config/skills/, project -> <cwd>/.agents/skills/
+    const fakeUserHome = join(tmp, "user-home");
+    mkdirSync(fakeUserHome, { recursive: true });
+    const agyGlobal = runCli(["skill", "install", "--target", "antigravity", "--json"], {
+      HOME: fakeUserHome,
+      USERPROFILE: fakeUserHome,
+    });
+    assert.equal(agyGlobal.status, 0, agyGlobal.stderr || agyGlobal.stdout);
+    const agyGlobalJson = JSON.parse(agyGlobal.stdout) as {
+      ok: boolean;
+      data: { target: string; scope: string; destDir: string; destPath: string };
+    };
+    assert.equal(agyGlobalJson.ok, true);
+    assert.equal(agyGlobalJson.data.target, "antigravity");
+    assert.equal(agyGlobalJson.data.scope, "global");
+    assert.equal(
+      agyGlobalJson.data.destDir,
+      join(fakeUserHome, ".gemini", "config", "skills", "simpleflow-orchestrator")
+    );
+    assert.equal(existsSync(agyGlobalJson.data.destPath), true);
+
+    const agyAliasDry = runCli(["skill", "install", "--target", "agy", "--dry-run", "--json"], {
+      HOME: fakeUserHome,
+      USERPROFILE: fakeUserHome,
+    });
+    assert.equal(agyAliasDry.status, 0, agyAliasDry.stderr || agyAliasDry.stdout);
+    const agyAliasJson = JSON.parse(agyAliasDry.stdout) as {
+      ok: boolean;
+      data: { target: string; scope: string; destDir: string; alreadyExists: boolean };
+    };
+    assert.equal(agyAliasJson.ok, true);
+    assert.equal(agyAliasJson.data.target, "antigravity");
+    assert.equal(agyAliasJson.data.scope, "global");
+    assert.equal(agyAliasJson.data.alreadyExists, true);
+    assert.equal(
+      agyAliasJson.data.destDir,
+      join(fakeUserHome, ".gemini", "config", "skills", "simpleflow-orchestrator")
+    );
+
+    const agyProject = runCli(["skill", "install", "--target", "agy", "--project", "--cwd", tmp, "--json"], {
+      HOME: fakeUserHome,
+      USERPROFILE: fakeUserHome,
+    });
+    assert.equal(agyProject.status, 0, agyProject.stderr || agyProject.stdout);
+    const agyProjectJson = JSON.parse(agyProject.stdout) as {
+      ok: boolean;
+      data: { target: string; scope: string; destDir: string; destPath: string };
+    };
+    assert.equal(agyProjectJson.ok, true);
+    assert.equal(agyProjectJson.data.target, "antigravity");
+    assert.equal(agyProjectJson.data.scope, "project");
+    assert.equal(agyProjectJson.data.destDir, join(tmp, ".agents", "skills", "simpleflow-orchestrator"));
+    assert.equal(existsSync(agyProjectJson.data.destPath), true);
   } finally {
     rmSync(tmp, { recursive: true, force: true });
   }
@@ -412,11 +484,12 @@ test("onboarding: skill install copies references, supports on-demand/proactive 
     assert.equal(installJson.data.mode, "on-demand");
     assert.ok(installJson.data.files.includes("SKILL.md"));
     assert.ok(installJson.data.files.some((f) => f.endsWith("workflow-design.md")));
-    assert.equal(installJson.data.materializedExamples.length, 9);
+    assert.equal(installJson.data.materializedExamples.length, 10);
     assert.equal(existsSync(join(installJson.data.destDir, "references", "workflow-design.md")), true);
     assert.equal(existsSync(join(installJson.data.destDir, "examples", "autonomous-deliver-converge.sf")), true);
     assert.equal(existsSync(join(installJson.data.destDir, "examples", "doc-design-review.sf")), true);
     assert.equal(existsSync(join(installJson.data.destDir, "examples", "investigate-decide-gate.sf")), true);
+    assert.equal(existsSync(join(installJson.data.destDir, "examples", "pr-deep-review-with-elevation.sf")), true);
     assert.equal(existsSync(join(installJson.data.destDir, "examples", "implement-review-gate.sf")), false);
     assert.equal(existsSync(join(installJson.data.destDir, "examples", "issue-to-delivery.sf")), false);
     const onDemandText = readFileSync(installJson.data.destPath, "utf8");
@@ -435,6 +508,15 @@ test("onboarding: skill install copies references, supports on-demand/proactive 
     assert.match(proactiveText, /Proactively orchestrate/);
     assert.match(proactiveText, /## Proactive Orchestration Policy/);
 
+    const listFlowsRes = runCli(["list", "flows", "--cwd", tmp, "--json"], { SIMPLEFLOW_HOME: fakeHome });
+    assert.equal(listFlowsRes.status, 0, listFlowsRes.stderr || listFlowsRes.stdout);
+    const listFlowsJson = JSON.parse(listFlowsRes.stdout) as {
+      ok: boolean;
+      data: { flows: Array<{ id: string }> };
+    };
+    assert.equal(listFlowsJson.ok, true);
+    assert.equal(listFlowsJson.data.flows.length, 10);
+
     const listRes = runCli(["list", "lenses", "--cwd", tmp, "--json"], { SIMPLEFLOW_HOME: fakeHome });
     assert.equal(listRes.status, 0, listRes.stderr || listRes.stdout);
     const listJson = JSON.parse(listRes.stdout) as {
@@ -442,7 +524,7 @@ test("onboarding: skill install copies references, supports on-demand/proactive 
       data: { lenses: Array<{ id: string; description: string; i18n?: Record<string, { name?: string }> }> };
     };
     assert.equal(listJson.ok, true);
-    assert.equal(listJson.data.lenses.length, 16);
+    assert.equal(listJson.data.lenses.length, 19);
     for (const newLensId of [
       "trust-boundary-and-restraint",
       "premise-and-overfitting-check",
@@ -450,6 +532,9 @@ test("onboarding: skill install copies references, supports on-demand/proactive 
       "delta-closure-discipline",
       "observable-verification-and-negative-control",
       "rollout-cutover-and-reversibility",
+      "reader-perspective-and-clean-room-docs",
+      "runtime-perspective-and-wiring-audit",
+      "architectural-elevation-and-anti-patch-stacking",
     ]) {
       const found = listJson.data.lenses.find((l) => l.id === newLensId);
       assert.ok(found && found.description.length > 0 && found.i18n?.["zh-CN"]?.name, `Missing or incomplete lens ${newLensId}`);
@@ -469,6 +554,55 @@ test("onboarding: skill install copies references, supports on-demand/proactive 
     assert.equal(exportJson.data.lensId, "abstraction-level-check");
     assert.match(exportJson.data.prompt, /no changes are needed/i);
     assert.doesNotMatch(exportJson.data.prompt, /\bNO_OP\b/);
+
+    const exportDocsLens = runCli(
+      ["export", "--lens", "reader-perspective-and-clean-room-docs", "--cwd", tmp, "--json"],
+      { SIMPLEFLOW_HOME: fakeHome }
+    );
+    assert.equal(exportDocsLens.status, 0, exportDocsLens.stderr || exportDocsLens.stdout);
+    const exportDocsJson = JSON.parse(exportDocsLens.stdout) as {
+      ok: boolean;
+      data: { lensId: string; prompt: string; yaml: string };
+    };
+    assert.equal(exportDocsJson.data.lensId, "reader-perspective-and-clean-room-docs");
+    assert.match(exportDocsJson.data.prompt, /zero-background external reader/i);
+    assert.match(exportDocsJson.data.prompt, /clean-environment blind run/i);
+    assert.match(exportDocsJson.data.prompt, /no changes are needed/i);
+
+    const exportContractLens = runCli(
+      ["export", "--lens", "contract-drift-and-boundary-check", "--cwd", tmp, "--json"],
+      { SIMPLEFLOW_HOME: fakeHome }
+    );
+    assert.equal(exportContractLens.status, 0, exportContractLens.stderr || exportContractLens.stdout);
+    const exportContractJson = JSON.parse(exportContractLens.stdout) as {
+      ok: boolean;
+      data: { lensId: string; prompt: string };
+    };
+    assert.match(exportContractJson.data.prompt, /Outer-default shadowing/i);
+    assert.match(exportContractJson.data.prompt, /Cross-flag \/ cross-mode feature conflicts/i);
+    assert.match(exportContractJson.data.prompt, /effective_\*/i);
+
+    const exportClosureLens = runCli(
+      ["export", "--lens", "merge-closure-audit", "--cwd", tmp, "--json"],
+      { SIMPLEFLOW_HOME: fakeHome }
+    );
+    assert.equal(exportClosureLens.status, 0, exportClosureLens.stderr || exportClosureLens.stdout);
+    const exportClosureJson = JSON.parse(exportClosureLens.stdout) as {
+      ok: boolean;
+      data: { lensId: string; prompt: string };
+    };
+    assert.match(exportClosureJson.data.prompt, /Orphan file\/symbol/i);
+    assert.match(exportClosureJson.data.prompt, /internal leakage/i);
+
+    const lintAllRes = runCli(["lint", "--all", "--cwd", tmp, "--json"], { SIMPLEFLOW_HOME: fakeHome });
+    assert.equal(lintAllRes.status, 0, lintAllRes.stderr || lintAllRes.stdout);
+    const lintAllJson = JSON.parse(lintAllRes.stdout) as {
+      ok: boolean;
+      data: { errorCount: number; warningCount: number };
+    };
+    assert.equal(lintAllJson.ok, true);
+    assert.equal(lintAllJson.data.errorCount, 0);
+    assert.equal(lintAllJson.data.warningCount, 0);
 
     const dryRes = runCli(
       ["run", "--flow", "investigate-decide-gate", "--cwd", tmp, "--dry-run", "--input-json", '{"task":"X","unused_flag":1}'],

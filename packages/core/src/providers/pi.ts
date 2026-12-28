@@ -171,12 +171,13 @@ export class PiCliDriver implements ProviderDriver {
     }
 
     const effectivePrompt = applyReadonlyPromptConstraint(req.prompt, effectiveAccess);
-    args.push("-p", effectivePrompt);
+    args.push("-p");
 
     const res = await spawnStreamingCli({
       bin,
       args,
       cwd: req.cwd,
+      stdin: effectivePrompt,
       timeoutMs: req.timeoutMs ?? this.config?.timeoutMs ?? 0,
       idleTimeoutMs: req.idleTimeoutMs ?? this.config?.idleTimeoutMs ?? 1_800_000,
       signal: req.signal,

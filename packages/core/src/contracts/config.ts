@@ -1,6 +1,6 @@
 import { z } from "zod";
 
-export const CliProviderKindSchema = z.enum(["claude", "codex", "pi", "antigravity", "mock"]);
+export const CliProviderKindSchema = z.enum(["claude", "codex", "pi", "antigravity", "dsh", "qwen", "mock"]);
 
 export const CliProviderConfigSchema = z.object({
   tier: z.literal("cli").default("cli"),

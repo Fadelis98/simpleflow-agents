@@ -4,14 +4,14 @@ tags:
   - governance
   - closure
   - review
-description: Verify clean delivery closure—dead code removed, docs/specs/ADRs/verification scripts/guides synchronized, and no stale drafts left behind.
+description: Verify clean delivery closure—orphan files/symbols and residual debris swept, docs/specs/ADRs/guides synced from the reader's perspective without internal leakage, and follow-ups explicitly categorized.
 i18n:
   zh-CN:
     name: 合并闭环与清理同步审视
-    description: 核对交付收尾是否彻底：旧代码与废弃测试是否清理、文档/规范/ADR/验证脚本与使用指南是否同步、无过时草稿残留。
+    description: 核对交付收尾是否彻底：孤儿文件/死符号与残留杂项已全仓清理、用户文档与规范以读者视角同步且不泄漏内部审计过程、遗留权衡清晰归类。
 prompt: |
   Audit whether this delivery can merge cleanly without trailing debris:
-  1. Cleanup completeness: Have dead code, unused exports, temporary scaffolding, and one-off throwaway tests been removed?
-  2. Record synchronization: Do docs, specs, ADRs, verification scripts, and user-facing guides match all new or changed commands, contracts, and behaviors without drift?
+  1. Orphan file/symbol & residual sweep: Whenever features, commands, backends, or modules are removed, replaced, or split, verify a repo-wide sweep removed unreferenced orphan files, dead top-level helper functions, unused exports, temporary scaffolding, obsolete codenames, one-off throwaway tests, and residual mixed-language exception or comment strings.
+  2. User-facing doc & record sync without internal leakage: Verify specs, ADRs, verification scripts, and user-facing guides accurately reflect real command, contract, and behavior changes from the reader's perspective—never by dumping internal refactoring history, worklogs, or audit notes into user guides.
   3. Disciplined follow-ups: Are known non-blocking tradeoffs or next-phase items explicitly categorized rather than left as cryptic TODOs?
   If closure, cleanup, and documentation are fully synchronized, explicitly state that no changes are needed and avoid inventing nitpicks.

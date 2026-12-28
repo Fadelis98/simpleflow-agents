@@ -45,6 +45,18 @@ export async function handleCall(
   const schemaRaw = getStringFlag(parsed.flags, "output-schema");
   const fromFileRaw = getStringFlag(parsed.flags, "from-file");
 
+  if (kind === "agent" && fromFileRaw !== undefined) {
+    throw new Error("Option '--from-file' is only supported for 'simpleflow call synthesize'.");
+  }
+  if (kind === "synthesize") {
+    if (modeRaw !== undefined) {
+      throw new Error("Option '--mode' is only supported for 'simpleflow call agent'.");
+    }
+    if (sessionId !== undefined) {
+      throw new Error("Option '--session-id' is only supported for 'simpleflow call agent'.");
+    }
+  }
+
   if (kind === "agent" && (!prompt || !prompt.trim())) {
     throw new Error(`'simpleflow call ${kind}' requires '--prompt <text>'.`);
   }

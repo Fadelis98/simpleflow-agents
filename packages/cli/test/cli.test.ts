@@ -40,8 +40,8 @@ test("cli: --help and validate --json succeed with exit code 0", () => {
   assert.equal(val.status, 0);
   const parsed = JSON.parse(val.stdout) as { ok: boolean; data: { flowCount: number; lensCount: number } };
   assert.equal(parsed.ok, true);
-  assert.ok(parsed.data.flowCount >= 9);
-  assert.ok(parsed.data.lensCount >= 16);
+  assert.equal(parsed.data.flowCount, 10);
+  assert.ok(parsed.data.lensCount >= 19);
 });
 
 test("cli: run -> exit 20 WAITING_HUMAN -> resume approve -> exit 0 COMPLETED, plus dry-run and errors", () => {

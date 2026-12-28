@@ -138,45 +138,117 @@ function listPackSubdirs(baseDir: string, subdir: "lenses" | "flows"): Array<{ p
     .filter((item) => existsSync(item.dir));
 }
 
+function readLensesFromDir(dir: string, source: "preset" | "global" | "project", pack?: string): Lens[] {
+  const out: Lens[] = [];
+  for (const file of readFilesByExts(dir, [".yaml", ".yml"])) {
+    const raw = YAML.parse(readFileSync(file, "utf8")) as unknown;
+    const lens = LensSchema.parse(raw);
+    out.push({ ...lens, source, ...(pack ? { pack } : {}), filePath: file });
+  }
+  return out;
+}
+
+export function loadPackLensesForFlow(flow: Pick<Flow, "pack" | "resourcesDir">): Lens[] {
+  if (!flow.pack || !flow.resourcesDir) return [];
+  const packLensesDir = join(dirname(flow.resourcesDir), "lenses");
+  return readLensesFromDir(packLensesDir, "project", flow.pack);
+}
+
+export function mergeFlowPackLenses(baseLenses: Lens[], flow: Pick<Flow, "pack" | "resourcesDir">): Lens[] {
+  const packLenses = loadPackLensesForFlow(flow);
+  if (packLenses.length === 0) return baseLenses;
+  const byId = new Map<string, Lens>();
+  for (const lens of baseLenses) byId.set(lens.id, lens);
+  for (const lens of packLenses) {
+    const existing = byId.get(lens.id);
+    // Flow's own sibling pack lenses beat presets and other installed packs,
+    // while standalone global/project lenses (pack === undefined) remain deliberate overrides.
+    if (!existing || existing.source === "preset" || existing.pack !== undefined) {
+      byId.set(lens.id, lens);
+    }
+  }
+  return [...byId.values()];
+}
+
+export function loadLensesForFlow(
+  flow: Pick<Flow, "pack" | "resourcesDir">,
+  opts: AssetLoadOptions
+): Lens[] {
+  const presetsDir = resolvePresetsDir(opts.presetsDir);
+  const homeDir = resolveSimpleFlowHome(opts.homeDir);
+  const globalLensesDir = join(homeDir, "lenses");
+  const projectLensesDir = join(resolve(opts.cwd), ".simpleflow", "lenses");
+  const sameGlobalAndProject = resolve(globalLensesDir) === resolve(projectLensesDir);
+  const byId = new Map<string, Lens>();
+
+  // 1. Built-in presets
+  for (const lens of readLensesFromDir(join(presetsDir, "lenses"), "preset")) {
+    byId.set(lens.id, lens);
+  }
+
+  // 2. Installed packs (global, then project)
+  if (!sameGlobalAndProject) {
+    for (const { pack, dir } of listPackSubdirs(homeDir, "lenses")) {
+      for (const lens of readLensesFromDir(dir, "global", pack)) {
+        byId.set(lens.id, lens);
+      }
+    }
+  }
+  for (const { pack, dir } of listPackSubdirs(join(resolve(opts.cwd), ".simpleflow"), "lenses")) {
+    for (const lens of readLensesFromDir(dir, "project", pack)) {
+      byId.set(lens.id, lens);
+    }
+  }
+
+  // 3. Flow's own sibling pack lenses beat presets and other installed packs
+  for (const lens of loadPackLensesForFlow(flow)) {
+    byId.set(lens.id, lens);
+  }
+
+  // 4. Standalone global overrides (deliberate user overrides)
+  if (!sameGlobalAndProject) {
+    for (const lens of readLensesFromDir(globalLensesDir, "global")) {
+      byId.set(lens.id, lens);
+    }
+  }
+
+  // 5. Standalone project overrides (highest precedence)
+  for (const lens of readLensesFromDir(projectLensesDir, "project")) {
+    byId.set(lens.id, lens);
+  }
+
+  return [...byId.values()];
+}
+
 export function loadLenses(opts: AssetLoadOptions): Lens[] {
   const presetsDir = resolvePresetsDir(opts.presetsDir);
   const homeDir = resolveSimpleFlowHome(opts.homeDir);
   const byId = new Map<string, Lens>();
 
-  for (const file of readFilesByExts(join(presetsDir, "lenses"), [".yaml", ".yml"])) {
-    const raw = YAML.parse(readFileSync(file, "utf8")) as unknown;
-    const lens = LensSchema.parse(raw);
-    byId.set(lens.id, { ...lens, source: "preset", filePath: file });
+  for (const lens of readLensesFromDir(join(presetsDir, "lenses"), "preset")) {
+    byId.set(lens.id, lens);
   }
 
   const globalLensesDir = join(homeDir, "lenses");
   const projectLensesDir = join(resolve(opts.cwd), ".simpleflow", "lenses");
 
   if (resolve(globalLensesDir) !== resolve(projectLensesDir)) {
-    for (const file of readFilesByExts(globalLensesDir, [".yaml", ".yml"])) {
-      const raw = YAML.parse(readFileSync(file, "utf8")) as unknown;
-      const lens = LensSchema.parse(raw);
-      byId.set(lens.id, { ...lens, source: "global", filePath: file });
+    for (const lens of readLensesFromDir(globalLensesDir, "global")) {
+      byId.set(lens.id, lens);
     }
     for (const { pack, dir } of listPackSubdirs(homeDir, "lenses")) {
-      for (const file of readFilesByExts(dir, [".yaml", ".yml"])) {
-        const raw = YAML.parse(readFileSync(file, "utf8")) as unknown;
-        const lens = LensSchema.parse(raw);
-        byId.set(lens.id, { ...lens, source: "global", pack, filePath: file });
+      for (const lens of readLensesFromDir(dir, "global", pack)) {
+        byId.set(lens.id, lens);
       }
     }
   }
 
-  for (const file of readFilesByExts(projectLensesDir, [".yaml", ".yml"])) {
-    const raw = YAML.parse(readFileSync(file, "utf8")) as unknown;
-    const lens = LensSchema.parse(raw);
-    byId.set(lens.id, { ...lens, source: "project", filePath: file });
+  for (const lens of readLensesFromDir(projectLensesDir, "project")) {
+    byId.set(lens.id, lens);
   }
   for (const { pack, dir } of listPackSubdirs(join(resolve(opts.cwd), ".simpleflow"), "lenses")) {
-    for (const file of readFilesByExts(dir, [".yaml", ".yml"])) {
-      const raw = YAML.parse(readFileSync(file, "utf8")) as unknown;
-      const lens = LensSchema.parse(raw);
-      byId.set(lens.id, { ...lens, source: "project", pack, filePath: file });
+    for (const lens of readLensesFromDir(dir, "project", pack)) {
+      byId.set(lens.id, lens);
     }
   }
 
@@ -347,11 +419,19 @@ export function bundleFlowWithLenses(flow: Flow, availableLenses: Lens[]): strin
   }
 
   const inlineLenses: InlineLens[] = [];
+  const missingIds: string[] = [];
   for (const id of referencedIds) {
     const found = lensMap.get(id);
     if (found) {
       inlineLenses.push(found);
+    } else {
+      missingIds.push(id);
     }
+  }
+  if (missingIds.length > 0) {
+    throw new Error(
+      `Cannot bundle lenses for flow '${flow.id}': missing referenced lens(es): [${missingIds.join(", ")}].`
+    );
   }
 
   return formatFlowScript({

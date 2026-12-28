@@ -7,7 +7,9 @@ import {
   AntigravityCliDriver,
   ClaudeCliDriver,
   CodexCliDriver,
+  DshCliDriver,
   PiCliDriver,
+  QwenCliDriver,
 } from "../src/providers/index.js";
 
 function createFakeCli(dir: string, name: string, scriptBody: string): string {
@@ -190,7 +192,63 @@ process.exit(1);`
       }
     );
 
-    // 5. Fallback with no structured stdout error uses TAIL of stderr (not truncated startup head)
+    // 5. DSH: non-zero exit with structured final.reason.error ahead of stderr noise
+    const dshErrBin = createFakeCli(
+      dir,
+      "dsh-exit-err",
+      `console.error("dsh boot warning");
+console.log(JSON.stringify({ type: "session", sessionId: "d-err-1" }));
+console.log(JSON.stringify({ type: "final", sessionId: "d-err-1", reason: { kind: "error", error: { code: "MISSING_CREDENTIAL", message: "llm-deepseek: no API key" } }, text: "" }));
+process.exit(1);`
+    );
+    const dshErrDriver = new DshCliDriver("dsh", { bin: dshErrBin });
+    await assert.rejects(
+      () =>
+        dshErrDriver.invoke({
+          providerId: "dsh",
+          cwd: dir,
+          stepId: "derr",
+          stepType: "agent",
+          prompt: "audit",
+          sessionMode: "fresh",
+          access: "readonly",
+        }),
+      (err: unknown) => {
+        assert.ok(err instanceof Error);
+        assert.match(err.message, /^DSH CLI exited with code 1: MISSING_CREDENTIAL: llm-deepseek: no API key/);
+        return true;
+      }
+    );
+
+    // 6. Qwen: non-zero exit with structured result is_error + errors array ahead of stderr noise
+    const qwenErrBin = createFakeCli(
+      dir,
+      "qwen-exit-err",
+      `console.error("qwen startup notice");
+console.log(JSON.stringify({ type: "system", subtype: "init", session_id: "q-err-1" }));
+console.log(JSON.stringify({ type: "result", subtype: "error_during_execution", is_error: true, errors: ["Main model not found. Run /auth to sign in."], session_id: "q-err-1" }));
+process.exit(1);`
+    );
+    const qwenErrDriver = new QwenCliDriver("qwen", { bin: qwenErrBin });
+    await assert.rejects(
+      () =>
+        qwenErrDriver.invoke({
+          providerId: "qwen",
+          cwd: dir,
+          stepId: "qerr",
+          stepType: "agent",
+          prompt: "audit",
+          sessionMode: "fresh",
+          access: "readonly",
+        }),
+      (err: unknown) => {
+        assert.ok(err instanceof Error);
+        assert.match(err.message, /^Qwen CLI exited with code 1: Main model not found\. Run \/auth to sign in\./);
+        return true;
+      }
+    );
+
+    // 7. Fallback with no structured stdout error uses TAIL of stderr (not truncated startup head)
     const longStderrBin = createFakeCli(
       dir,
       "long-stderr",
@@ -202,6 +260,8 @@ process.exit(1);`
       ["Claude", new ClaudeCliDriver("claude", { bin: longStderrBin })],
       ["Antigravity", new AntigravityCliDriver("antigravity", { bin: longStderrBin })],
       ["Pi", new PiCliDriver("pi", { bin: longStderrBin })],
+      ["DSH", new DshCliDriver("dsh", { bin: longStderrBin })],
+      ["Qwen", new QwenCliDriver("qwen", { bin: longStderrBin })],
     ] as const) {
       await assert.rejects(
         () =>

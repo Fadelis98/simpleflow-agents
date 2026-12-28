@@ -53,6 +53,8 @@ const CLI_ENV_OVERRIDES: Record<string, string> = {
   codex: "CODEX_BIN",
   pi: "PI_BIN",
   antigravity: "AGY_BIN",
+  dsh: "DSH_BIN",
+  qwen: "QWEN_BIN",
 };
 
 const CLI_DEFAULT_BINS: Record<string, string> = {
@@ -60,6 +62,8 @@ const CLI_DEFAULT_BINS: Record<string, string> = {
   codex: "codex",
   pi: "pi",
   antigravity: "agy",
+  dsh: "dsh",
+  qwen: "qwen",
 };
 
 export function isNodeVersionSupported(version: string, minMajor = 22, minMinor = 14): boolean {
@@ -193,7 +197,7 @@ export function probeEnvironment(cwdInput: string, env: NodeJS.ProcessEnv = proc
   const availableCli = cliProviders.filter((p) => p.available).map((p) => p.id);
   const warnings: string[] = [];
 
-  const preferredCodingOrder = ["claude", "codex", "pi", "antigravity"];
+  const preferredCodingOrder = ["claude", "codex", "pi", "antigravity", "dsh", "qwen"];
   const recommendedCoding =
     preferredCodingOrder.find((id) => availableCli.includes(id)) ?? availableCli[0] ?? "mock";
   const recommendedDecision = recommendedCoding;

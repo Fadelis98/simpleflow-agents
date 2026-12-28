@@ -53,15 +53,18 @@ test("providers-cli: MockCliDriver supports resume and fork degradation", async 
   assert.equal(r3.sessionId, r1.sessionId);
 });
 
-test("providers-cli: ClaudeCliDriver passes flags for fresh, resume, and fork", async () => {
+test("providers-cli: ClaudeCliDriver passes flags for fresh, resume, and fork with prompt on stdin", async () => {
   const dir = mkdtempSync(join(tmpdir(), "sf-claude-"));
   try {
     const bin = createFakeCli(
       dir,
       "fake-claude",
-      `const args = process.argv.slice(2);
-console.log(JSON.stringify({ type: "assistant", session_id: "c-sess-99", message: { content: [{ type: "text", text: "ARGS:" + JSON.stringify(args) }] } }));
-console.log(JSON.stringify({ type: "result", session_id: "c-sess-99", result: "ARGS:" + JSON.stringify(args) }));`
+      `import { readFileSync } from "node:fs";
+const args = process.argv.slice(2);
+const stdin = readFileSync(0, "utf8");
+const payload = JSON.stringify({ args, stdin });
+console.log(JSON.stringify({ type: "assistant", session_id: "c-sess-99", message: { content: [{ type: "text", text: payload }] } }));
+console.log(JSON.stringify({ type: "result", session_id: "c-sess-99", result: payload }));`
     );
     const driver = new ClaudeCliDriver("claude", { bin });
     const res = await driver.invoke({
@@ -74,23 +77,26 @@ console.log(JSON.stringify({ type: "result", session_id: "c-sess-99", result: "A
       sessionId: "prev-1",
     });
     assert.equal(res.sessionId, "c-sess-99");
-    assert.match(res.text, /--resume/);
-    assert.match(res.text, /--fork-session/);
-    assert.match(res.text, /--output-format/);
+    const parsed = JSON.parse(res.text) as { args: string[]; stdin: string };
+    assert.ok(parsed.args.includes("-p") && parsed.args.includes("--resume") && parsed.args.includes("--fork-session") && parsed.args.includes("--output-format"));
+    assert.ok(!parsed.args.includes("hello"), "prompt must be passed on stdin, not argv");
+    assert.equal(parsed.stdin, "hello");
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
 });
 
-test("providers-cli: CodexCliDriver degrades fork to fresh with summary and parses JSONL", async () => {
+test("providers-cli: CodexCliDriver degrades fork to fresh with summary, reads prompt from stdin via '-', and parses JSONL", async () => {
   const dir = mkdtempSync(join(tmpdir(), "sf-codex-"));
   try {
     const bin = createFakeCli(
       dir,
       "fake-codex",
-      `const args = process.argv.slice(2);
+      `import { readFileSync } from "node:fs";
+const args = process.argv.slice(2);
+const stdin = readFileSync(0, "utf8");
 console.log(JSON.stringify({ type: "thread.started", thread_id: "codex-t-1" }));
-console.log(JSON.stringify({ type: "item.completed", item: { type: "agent_message", text: "GOT:" + args.join("|") } }));`
+console.log(JSON.stringify({ type: "item.completed", item: { type: "agent_message", text: JSON.stringify({ args, stdin }) } }));`
     );
     const driver = new CodexCliDriver("codex", { bin });
     const forkRes = await driver.invoke({
@@ -105,7 +111,11 @@ console.log(JSON.stringify({ type: "item.completed", item: { type: "agent_messag
     });
     assert.equal(forkRes.degradedFromFork, true);
     assert.equal(forkRes.sessionId, "codex-t-1");
-    assert.match(forkRes.text, /Summary from prior step/);
+    const forkPayload = JSON.parse(forkRes.text) as { args: string[]; stdin: string };
+    assert.equal(forkPayload.args[forkPayload.args.length - 1], "-");
+    assert.ok(!forkPayload.args.some((a) => a.includes("Summary from prior step")), "prompt must not be in argv");
+    assert.match(forkPayload.stdin, /Summary from prior step/);
+    assert.match(forkPayload.stdin, /audit it/);
 
     const resumeRes = await driver.invoke({
       providerId: "codex",
@@ -116,25 +126,29 @@ console.log(JSON.stringify({ type: "item.completed", item: { type: "agent_messag
       sessionMode: "resume",
       sessionId: "codex-t-1",
     });
-    assert.match(
-      resumeRes.text,
-      /exec\|--json\|-s\|workspace-write\|-c\|approval_policy="never"\|resume\|codex-t-1\|continue/
+    const resumePayload = JSON.parse(resumeRes.text) as { args: string[]; stdin: string };
+    assert.equal(
+      resumePayload.args.join("|"),
+      'exec|--json|-s|workspace-write|-c|approval_policy="never"|resume|codex-t-1|-'
     );
+    assert.equal(resumePayload.stdin, "continue");
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
 });
 
-test("providers-cli: PiCliDriver supports none/readonly/write, real pi --mode json NDJSON, --session, --fork, and timeout abort", async () => {
+test("providers-cli: PiCliDriver supports none/readonly/write, stdin prompt, real pi --mode json NDJSON, --session, --fork, and timeout abort", async () => {
   const dir = mkdtempSync(join(tmpdir(), "sf-pi-"));
   try {
     const bin = createFakeCli(
       dir,
       "fake-pi",
-      `const args = process.argv.slice(2);
+      `import { readFileSync } from "node:fs";
+const args = process.argv.slice(2);
+const stdin = readFileSync(0, "utf8");
 console.log(JSON.stringify({ type: "session", version: 3, id: "pi-sess-42", timestamp: "2026-12-07T00:00:00Z" }));
 console.log(JSON.stringify({ type: "message_update", assistantMessageEvent: { type: "text_delta", delta: "PARTIAL" } }));
-const msg = { role: "assistant", content: [{ type: "text", text: "PI:" + JSON.stringify(args) }] };
+const msg = { role: "assistant", content: [{ type: "text", text: JSON.stringify({ args, stdin }) }] };
 console.log(JSON.stringify({ type: "message_end", message: msg }));
 console.log(JSON.stringify({ type: "turn_end", message: msg }));`
     );
@@ -154,11 +168,12 @@ console.log(JSON.stringify({ type: "turn_end", message: msg }));`
     });
     assert.equal(noneRes.sessionId, "pi-sess-42");
     assert.equal(capturedSid, "pi-sess-42");
-    const noneArgs = JSON.parse(noneRes.text.replace(/^PI:/, "")) as string[];
-    assert.ok(noneArgs.includes("--no-tools"));
-    assert.ok(!noneArgs.includes("--thinking"));
-    assert.equal(noneArgs[noneArgs.length - 2], "-p");
-    assert.equal(noneArgs[noneArgs.length - 1], "merge");
+    const nonePayload = JSON.parse(noneRes.text) as { args: string[]; stdin: string };
+    assert.ok(nonePayload.args.includes("--no-tools"));
+    assert.ok(!nonePayload.args.includes("--thinking"));
+    assert.equal(nonePayload.args[nonePayload.args.length - 1], "-p");
+    assert.ok(!nonePayload.args.includes("merge"), "prompt must be passed on stdin, not argv");
+    assert.equal(nonePayload.stdin, "merge");
 
     const roRes = await driver.invoke({
       providerId: "pi",
@@ -170,11 +185,13 @@ console.log(JSON.stringify({ type: "turn_end", message: msg }));`
       sessionId: "pi-10",
       access: "readonly",
     });
-    const roArgs = JSON.parse(roRes.text.replace(/^PI:/, "")) as string[];
-    assert.equal(roArgs[roArgs.indexOf("--tools") + 1], "read,bash,grep,find,ls");
-    assert.equal(roArgs[roArgs.indexOf("--fork") + 1], "pi-10");
-    assert.match(roArgs[roArgs.length - 1] ?? "", /READ-ONLY CONSTRAINT/);
-    assert.ok(!roArgs.includes("--thinking"));
+    const roPayload = JSON.parse(roRes.text) as { args: string[]; stdin: string };
+    assert.equal(roPayload.args[roPayload.args.indexOf("--tools") + 1], "read,bash,grep,find,ls");
+    assert.equal(roPayload.args[roPayload.args.indexOf("--fork") + 1], "pi-10");
+    assert.equal(roPayload.args[roPayload.args.length - 1], "-p");
+    assert.match(roPayload.stdin, /READ-ONLY CONSTRAINT/);
+    assert.match(roPayload.stdin, /check/);
+    assert.ok(!roPayload.args.includes("--thinking"));
 
     const writeRes = await driver.invoke({
       providerId: "pi",
@@ -186,10 +203,11 @@ console.log(JSON.stringify({ type: "turn_end", message: msg }));`
       sessionId: "pi-sess-42",
       access: "write",
     });
-    const writeArgs = JSON.parse(writeRes.text.replace(/^PI:/, "")) as string[];
-    assert.equal(writeArgs[writeArgs.indexOf("--session") + 1], "pi-sess-42");
-    assert.ok(writeArgs.includes("--thinking"));
-    assert.equal(writeArgs[writeArgs.length - 2], "-p");
+    const writePayload = JSON.parse(writeRes.text) as { args: string[]; stdin: string };
+    assert.equal(writePayload.args[writePayload.args.indexOf("--session") + 1], "pi-sess-42");
+    assert.ok(writePayload.args.includes("--thinking"));
+    assert.equal(writePayload.args[writePayload.args.length - 1], "-p");
+    assert.equal(writePayload.stdin, "edit");
 
     const badDriver = new PiCliDriver("pi-bad", { bin, extraArgs: ["--tools", "read,edit"] });
     assert.throws(() => badDriver.validateAccess("readonly"), /non-readonly tool/i);
@@ -215,15 +233,17 @@ console.log(JSON.stringify({ type: "turn_end", message: msg }));`
   }
 });
 
-test("providers-cli: AntigravityCliDriver enforces -p last, access modes, resume, fork degrade, and stream-json parsing", async () => {
+test("providers-cli: AntigravityCliDriver passes prompt via stdin (no -p argv), access modes, resume, fork degrade, and stream-json parsing", async () => {
   const dir = mkdtempSync(join(tmpdir(), "sf-agy-"));
   try {
     const bin = createFakeCli(
       dir,
       "fake-agy",
-      `const args = process.argv.slice(2);
+      `import { readFileSync } from "node:fs";
+const args = process.argv.slice(2);
+const stdin = readFileSync(0, "utf8");
 console.log(JSON.stringify({ conversation_id: "agy-conv-7", event: "init" }));
-console.log(JSON.stringify({ result: { conversation_id: "agy-conv-7", status: "SUCCESS", response: JSON.stringify(args) } }));`
+console.log(JSON.stringify({ result: { conversation_id: "agy-conv-7", status: "SUCCESS", response: JSON.stringify({ args, stdin }) } }));`
     );
     const driver = new AntigravityCliDriver("antigravity", { bin });
 
@@ -242,16 +262,17 @@ console.log(JSON.stringify({ result: { conversation_id: "agy-conv-7", status: "S
     });
     assert.equal(roRes.sessionId, "agy-conv-7");
     assert.equal(capturedSid, "agy-conv-7");
-    const roArgs = JSON.parse(roRes.text) as string[];
-    assert.equal(roArgs[0], "--output-format");
-    assert.equal(roArgs[1], "stream-json");
-    assert.ok(!roArgs.includes("--mode"), "readonly must not pass --mode plan");
+    const roPayload = JSON.parse(roRes.text) as { args: string[]; stdin: string };
+    assert.equal(roPayload.args[0], "--output-format");
+    assert.equal(roPayload.args[1], "stream-json");
+    assert.ok(!roPayload.args.includes("--mode"), "readonly must not pass --mode plan");
+    assert.ok(!roPayload.args.includes("-p"), "prompt must be passed via stdin rather than -p argv");
     assert.equal(
-      roArgs[roArgs.indexOf("--settings") + 1],
+      roPayload.args[roPayload.args.indexOf("--settings") + 1],
       JSON.stringify({ permissions: { allow: ["read_file", "command"], deny: ["write_file", "edit_file"] } })
     );
-    assert.equal(roArgs[roArgs.length - 2], "-p", "-p must be placed last before prompt");
-    assert.match(roArgs[roArgs.length - 1] ?? "", /READ-ONLY CONSTRAINT/);
+    assert.match(roPayload.stdin, /READ-ONLY CONSTRAINT/);
+    assert.match(roPayload.stdin, /audit repo/);
 
     const resumeRes = await driver.invoke({
       providerId: "antigravity",
@@ -263,11 +284,11 @@ console.log(JSON.stringify({ result: { conversation_id: "agy-conv-7", status: "S
       sessionId: "agy-conv-7",
       access: "write",
     });
-    const resumeArgs = JSON.parse(resumeRes.text) as string[];
-    assert.equal(resumeArgs[resumeArgs.indexOf("--resume") + 1], "agy-conv-7");
-    assert.equal(resumeArgs[resumeArgs.indexOf("--mode") + 1], "auto");
-    assert.equal(resumeArgs[resumeArgs.length - 2], "-p");
-    assert.equal(resumeArgs[resumeArgs.length - 1], "follow up");
+    const resumePayload = JSON.parse(resumeRes.text) as { args: string[]; stdin: string };
+    assert.equal(resumePayload.args[resumePayload.args.indexOf("--resume") + 1], "agy-conv-7");
+    assert.equal(resumePayload.args[resumePayload.args.indexOf("--mode") + 1], "auto");
+    assert.ok(!resumePayload.args.includes("-p"));
+    assert.equal(resumePayload.stdin, "follow up");
 
     const forkRes = await driver.invoke({
       providerId: "antigravity",
@@ -281,15 +302,17 @@ console.log(JSON.stringify({ result: { conversation_id: "agy-conv-7", status: "S
       access: "none",
     });
     assert.equal(forkRes.degradedFromFork, true);
-    const forkArgs = JSON.parse(forkRes.text) as string[];
-    assert.ok(!forkArgs.includes("--resume"));
-    assert.ok(!forkArgs.includes("--mode"), "none must not pass --mode plan");
+    const forkPayload = JSON.parse(forkRes.text) as { args: string[]; stdin: string };
+    assert.ok(!forkPayload.args.includes("--resume"));
+    assert.ok(!forkPayload.args.includes("--mode"), "none must not pass --mode plan");
+    assert.ok(!forkPayload.args.includes("-p"));
     assert.equal(
-      forkArgs[forkArgs.indexOf("--settings") + 1],
+      forkPayload.args[forkPayload.args.indexOf("--settings") + 1],
       JSON.stringify({ permissions: { deny: ["read_file", "write_file", "edit_file", "command"] } })
     );
-    assert.match(forkArgs[forkArgs.length - 1] ?? "", /NO-EDIT CONSTRAINT/);
-    assert.match(forkArgs[forkArgs.length - 1] ?? "", /Prior findings/);
+    assert.match(forkPayload.stdin, /NO-EDIT CONSTRAINT/);
+    assert.match(forkPayload.stdin, /Prior findings/);
+    assert.match(forkPayload.stdin, /forked audit/);
 
     const unsafeDriver = new AntigravityCliDriver("agy-unsafe", { bin, extraArgs: ["--mode", "accept-edits"] });
     assert.throws(() => unsafeDriver.validateAccess("readonly"), /conflicting with access='readonly'/i);

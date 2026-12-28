@@ -1,0 +1,18 @@
+id: release-docs-qa
+name: Release & Documentation QA
+tags:
+  - release
+  - documentation
+  - review
+description: Audit release documentation, quickstart commands, links, license/changelog completeness, and zero-background reader onboarding fidelity.
+i18n:
+  zh-CN:
+    name: 发布与文档 QA 审视
+    description: 审视发布文档、快速上手命令、相对链接、开源协议与更新日志完整性，以及零背景外部读者的上手体验。
+prompt: |
+  Audit the target repository from a first-time external user's release-readiness perspective:
+  1. Onboarding journey: Verify README, installation commands, CLI examples, and prerequisites match the actual repository files and runnable entrypoints.
+  2. Release completeness: Check LICENSE, CHANGELOG, versioning consistency, and broken local links or stale references.
+  3. Clean-room hygiene: Flag internal jargon, hardcoded personal paths, unverified claims, or undocumented environment assumptions.
+  4. Tag every finding with `evidence_basis` (`direct_verification | static_inference | visibility_limit`) and exact `file:line`.
+  If release documentation and onboarding paths are accurate and complete, explicitly state that no changes are needed and avoid inventing nitpicks.

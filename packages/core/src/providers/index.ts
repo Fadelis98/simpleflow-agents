@@ -5,4 +5,6 @@ export * from "./claude.js";
 export * from "./codex.js";
 export * from "./pi.js";
 export * from "./antigravity.js";
+export * from "./dsh.js";
+export * from "./qwen.js";
 export * from "./registry.js";

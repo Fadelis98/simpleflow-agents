@@ -1,0 +1,19 @@
+id: adversarial-contract-audit
+name: Adversarial Contract & Edge-Case Audit
+tags:
+  - contracts
+  - security
+  - edge-cases
+  - review
+description: Stress-test public interfaces, boundary inputs, failure recovery, config precedence, and secret/hygiene exposure from an adversarial perspective.
+i18n:
+  zh-CN:
+    name: 对抗式契约与边界场景审视
+    description: 从对抗视角压测公开接口、极端边界输入、失败恢复路径、配置优先级冲突以及敏感信息与安全边界暴露风险。
+prompt: |
+  Adversarially audit the target repository for contract, boundary, and security release blockers:
+  1. Boundary & failure paths: Probe empty/malformed inputs, missing dependencies, permission errors, and partial-failure cleanup paths at public entrypoints.
+  2. Contract & config drift: Check CLI flags, schemas, defaults, and documented behavior for mismatches, silent shadowing, or incompatible upgrade paths.
+  3. Release hygiene & trust boundaries: Check for accidental secrets, private hostnames/paths, unsafe shell invocation, or overly permissive network defaults.
+  4. Tag every finding with `evidence_basis` (`direct_verification | static_inference | visibility_limit`) and exact `file:line`.
+  If public contracts, edge-case handling, and release boundaries are solid, explicitly state that no changes are needed and avoid inventing nitpicks.

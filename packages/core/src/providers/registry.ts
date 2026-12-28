@@ -2,8 +2,10 @@ import type { ProviderConfig, SimpleFlowConfig } from "../contracts/index.js";
 import { AntigravityCliDriver } from "./antigravity.js";
 import { ClaudeCliDriver } from "./claude.js";
 import { CodexCliDriver } from "./codex.js";
+import { DshCliDriver } from "./dsh.js";
 import { MockCliDriver } from "./mock.js";
 import { PiCliDriver } from "./pi.js";
+import { QwenCliDriver } from "./qwen.js";
 import type { ProviderDriver } from "./types.js";
 
 function instantiateFromConfig(id: string, cfg: ProviderConfig): ProviderDriver {
@@ -18,6 +20,10 @@ function instantiateFromConfig(id: string, cfg: ProviderConfig): ProviderDriver 
       return new PiCliDriver(id, cfg);
     case "antigravity":
       return new AntigravityCliDriver(id, cfg);
+    case "dsh":
+      return new DshCliDriver(id, cfg);
+    case "qwen":
+      return new QwenCliDriver(id, cfg);
   }
 }
 
@@ -31,6 +37,8 @@ export function buildDefaultProviderConfigs(): Record<string, ProviderConfig> {
     codex: { tier: "cli", kind: "codex", extraArgs: [], writeArgs: [], timeoutMs: 0, idleTimeoutMs: 1_800_000, simulateForkDegrade: true },
     pi: { tier: "cli", kind: "pi", extraArgs: [], writeArgs: [], timeoutMs: 0, idleTimeoutMs: 1_800_000, simulateForkDegrade: false },
     antigravity: { tier: "cli", kind: "antigravity", extraArgs: [], writeArgs: [], timeoutMs: 0, idleTimeoutMs: 1_800_000, simulateForkDegrade: true },
+    dsh: { tier: "cli", kind: "dsh", extraArgs: [], writeArgs: [], timeoutMs: 0, idleTimeoutMs: 1_800_000, simulateForkDegrade: true },
+    qwen: { tier: "cli", kind: "qwen", extraArgs: [], writeArgs: [], timeoutMs: 0, idleTimeoutMs: 1_800_000, simulateForkDegrade: false },
   };
 }
 

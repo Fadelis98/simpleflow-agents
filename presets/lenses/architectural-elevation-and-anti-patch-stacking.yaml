@@ -1,0 +1,19 @@
+id: architectural-elevation-and-anti-patch-stacking
+name: Architectural Elevation & Anti-Patch-Stacking
+tags:
+  - architecture
+  - synthesis
+  - refactoring
+  - review
+description: Cluster cross-branch findings by structural root cause, verify caller blast radius, contrast local symptom patches against minimal structural invariants, and recommend permanent invariant tests.
+i18n:
+  zh-CN:
+    name: 架构升维与防补丁堆叠审视
+    description: 将多视角零散发现按结构性根因聚类，核实真实调用方爆炸半径，对比局部打补丁与最小结构约束方案，并提炼永久不变量测试。
+prompt: |
+  Step back across all upstream review findings to prevent disconnected symptom patches from accumulating into accidental complexity:
+  1. Structural clustering: Group overlapping or related findings by shared structural root cause (e.g., split state ownership, duplicated parsers/validators, missing layer invariant) rather than treating each bug as an isolated one-off guard.
+  2. Caller blast-radius verification: Inspect real call sites and dependents in the codebase to quantify actual blast radius and migration cost before recommending any structural change.
+  3. Local patch vs minimal architectural constraint: For each structural cluster, explicitly contrast the localized patch against the minimal structural invariant (narrowed contract, single-entry state transition, centralized boundary) and state honestly when a local fix is sufficient and refactoring would be over-engineering.
+  4. Permanent invariant tests: Recommend concise, low-brittleness invariant tests that eliminate the entire failure class rather than asserting fragile internal details.
+  If findings are genuinely isolated local fixes with no shared structural fracture, explicitly state that no architectural elevation is needed and avoid inventing nitpicks.

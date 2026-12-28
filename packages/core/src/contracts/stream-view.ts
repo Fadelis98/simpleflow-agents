@@ -65,18 +65,14 @@ function summarizeToolInput(name: string, input: unknown): { kind: "tool" | "cmd
 
 function parseClaudeLine(evt: Record<string, unknown>, raw: string, ts?: string): NormalizedStreamEntry[] | null {
   const type = evt.type;
-  if (type === "system" && evt.subtype === "init") {
-    const model = typeof evt.model === "string" ? evt.model : "";
-    const tools = Array.isArray(evt.tools) ? evt.tools.length : undefined;
-    const parts = [model && `model=${model}`, tools !== undefined && `tools=${tools}`].filter(Boolean);
-    return [
-      {
-        kind: "info",
-        label: parts.length > 0 ? `Session init (${parts.join(", ")})` : "Session initialized",
-        raw,
-        ts,
-      },
-    ];
+  if (type === "system") {
+    if (evt.subtype === "init") {
+      const model = typeof evt.model === "string" ? evt.model : "";
+      const tools = Array.isArray(evt.tools) ? evt.tools.length : undefined;
+      const parts = [model && `model=${model}`, tools !== undefined && `tools=${tools}`].filter(Boolean);
+      return [{ kind: "info", label: parts.length > 0 ? `Session init (${parts.join(", ")})` : "Session initialized", raw, ts }];
+    }
+    if (typeof evt.subtype === "string") return [];
   }
 
   if (type === "assistant" && evt.message && typeof evt.message === "object") {
@@ -143,9 +139,10 @@ function parseClaudeLine(evt: Record<string, unknown>, raw: string, ts?: string)
 
   if (type === "result") {
     const durationMs = typeof evt.duration_ms === "number" ? evt.duration_ms : undefined;
-    const isErr = evt.is_error === true;
-    if (isErr && typeof evt.result === "string") {
-      return [{ kind: "stderr", label: truncateText(evt.result, 140), detail: evt.result, raw, ts }];
+    if (evt.is_error === true) {
+      const errs = Array.isArray(evt.errors) ? evt.errors.map((e) => (typeof e === "string" ? e : JSON.stringify(e))).filter(Boolean).join("; ") : "";
+      const msg = (typeof evt.result === "string" && evt.result.trim()) || errs || "CLI error";
+      return [{ kind: "stderr", label: truncateText(msg, 140), detail: msg, raw, ts }];
     }
     if (durationMs !== undefined) {
       return [{ kind: "info", label: `Finished in ${(durationMs / 1000).toFixed(1)}s`, raw, ts, status: "completed" }];
@@ -258,6 +255,58 @@ function parseCodexLine(evt: Record<string, unknown>, raw: string, ts?: string):
   return null;
 }
 
+function parseDshLine(evt: Record<string, unknown>, raw: string, ts?: string): NormalizedStreamEntry[] | null {
+  const type = evt.type;
+  if (type === "session" && typeof evt.sessionId === "string") {
+    return [{ kind: "info", label: `Session started (${evt.sessionId.slice(0, 16)})`, raw, ts }];
+  }
+  if (type === "thinking" && typeof evt.text === "string") {
+    return evt.text.trim()
+      ? [{ kind: "thinking", label: truncateText(evt.text, 120), detail: evt.text.trim(), raw, ts }]
+      : [];
+  }
+  if (type === "tool_call" && typeof evt.tool === "string") {
+    const summary = summarizeToolInput(evt.tool, evt.input);
+    return [{ id: typeof evt.callId === "string" ? evt.callId : undefined, ...summary, raw, ts, status: "started" }];
+  }
+  if (type === "tool_result" && typeof evt.callId === "string") {
+    if (evt.status === "error" || evt.error) {
+      const errObj = evt.error && typeof evt.error === "object" ? (evt.error as Record<string, unknown>) : undefined;
+      const msg =
+        (typeof errObj?.reason === "string" && errObj.reason) ||
+        (typeof errObj?.code === "string" && errObj.code) ||
+        (typeof evt.result === "string" && evt.result) ||
+        "tool failed";
+      return [{ id: evt.callId, kind: "stderr", label: `Tool error: ${truncateText(msg, 120)}`, detail: msg, raw, ts }];
+    }
+    return [];
+  }
+  if (type === "text" && typeof evt.text === "string") {
+    return evt.text.trim()
+      ? [{ kind: "assistant", label: truncateText(evt.text, 140), detail: evt.text, raw, ts }]
+      : [];
+  }
+  if (type === "status" && typeof evt.phase === "string") {
+    return [];
+  }
+  if (type === "final" && "reason" in evt) {
+    const reason = evt.reason && typeof evt.reason === "object" ? (evt.reason as Record<string, unknown>) : undefined;
+    if (reason?.kind === "error") {
+      const errObj = reason.error && typeof reason.error === "object" ? (reason.error as Record<string, unknown>) : undefined;
+      const msg = (typeof errObj?.message === "string" && errObj.message) || "DSH turn failed";
+      return [{ kind: "stderr", label: truncateText(msg, 140), detail: msg, raw, ts }];
+    }
+    if (typeof evt.text === "string" && evt.text.trim()) {
+      return [{ kind: "assistant", label: truncateText(evt.text, 140), detail: evt.text, raw, ts, status: "completed" }];
+    }
+    return [];
+  }
+  if (type === "error" && typeof evt.message === "string") {
+    return [{ kind: "stderr", label: truncateText(evt.message, 140), detail: evt.message, raw, ts }];
+  }
+  return null;
+}
+
 export function parseStreamLine(
   line: string,
   stream: "stdout" | "stderr" | "assistant",
@@ -283,6 +332,8 @@ export function parseStreamLine(
         if (claude !== null) return claude;
         const codex = parseCodexLine(rec, line, ts);
         if (codex !== null) return codex;
+        const dsh = parseDshLine(rec, line, ts);
+        if (dsh !== null) return dsh;
         if (typeof rec.text === "string" && rec.text.trim()) {
           return [{ kind: "assistant", label: truncateText(rec.text, 140), detail: rec.text, raw: line, ts }];
         }

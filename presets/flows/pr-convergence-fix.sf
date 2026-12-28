@@ -14,18 +14,22 @@ concurrency 4
 
 node rev_arch agent name="Architecture & Boundary Audit (Antigravity)" readonly provider=antigravity mode=fresh lenses=[abstraction-level-check, long-term-health, mechanism-over-prompt, contract-drift-and-boundary-check] """
 Audit the candidate changes / PR branch in read-only mode for module boundaries, mechanism-over-prompt gaps, structural-simplicity tradeoffs, and external contract boundaries.
+When feasible without modifying workspace files, run concise, targeted lightweight dynamic runtime probes on key changed paths to surface hidden edge-case behavior.
+Keep the output concise (target <= 15-20 KB): evidence-only with file:line citations and minimal reproduction snippets; never dump long raw code blocks or full logs.
 Target focus: {{input.task}}
 """
 
 node rev_contract agent name="Contract & Spec Audit (Codex)" readonly provider=codex mode=fresh lenses=[contract-drift-and-boundary-check, spec-completeness-audit, root-cause-and-fail-fast, observable-verification-and-negative-control] """
 Audit the candidate changes / PR branch in read-only mode anchored strictly to `git diff` and directly affected interfaces/call sites.
-Do NOT roam unrelated files. Identify contract drift, Mock-vs-Real mismatches, missed edge cases, and root-cause fail-fast gaps for:
-{{input.task}}
+Do NOT roam unrelated files. Identify contract drift, Mock-vs-Real mismatches, state-machine timing, concurrency/lease interleavings, upgrade/contract compatibility issues, missed edge cases, and root-cause fail-fast gaps.
+Align with the OS read-only sandbox (which also mounts `/tmp` read-only): rely on static call-chain analysis and zero-disk in-memory probes (e.g., `python3 -c` / `node -e` with no file writes); do NOT waste turns running disk-writing test runners (such as `pytest` writing cache/temp files) or creating temporary files.
+Target focus: {{input.task}}
 """
 
 node rev_reliability agent name="Reliability, Evidence & Closure Audit (Claude)" readonly provider=claude mode=fresh lenses=[root-cause-and-fail-fast, evidence-and-provenance-honesty, test-value-curation, merge-closure-audit] """
-Audit error handling, claim-vs-reality parity, test signal-to-noise, and merge closure hygiene (dead code, docs/specs/ADRs/scripts sync) on the candidate changes in read-only mode for:
-{{input.task}}
+Audit error handling, claim-vs-reality parity, test signal-to-noise, and merge closure hygiene (dead code, docs/specs/ADRs/scripts sync) on the candidate changes in read-only mode.
+When running verification or test commands in Bash, execute single bounded synchronous commands with explicit timeouts—NEVER write custom background `while`/`sleep` polling loops. Always emit the full final structured review body.
+Target focus: {{input.task}}
 """
 
 node synth synthesize name="Convergence Synthesis" provider=claude from=[rev_arch, rev_contract, rev_reliability] access=none lenses=[signal-and-impact-calibration, tradeoff-over-patching, trust-boundary-and-restraint] """

@@ -5,4 +5,4 @@
 
 | Timestamp | Milestone | Command / Verification | Result | Notes |
 | :--- | :--- | :--- | :--- | :--- |
-| 2026-12-10 | v0.2.0 | `./scripts/verify.sh --require-clean --json` + `scripts/pack-release.sh` relocatable archive smoke test | `PASS` | Public release v0.2.0 snapshot verified clean |
+| 2026-12-28 | v0.3.0 | `./scripts/verify.sh --require-clean --json` + `scripts/pack-release.sh` relocatable archive smoke test | `PASS` | Public release v0.3.0 snapshot verified clean |

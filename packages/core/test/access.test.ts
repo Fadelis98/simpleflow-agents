@@ -331,6 +331,54 @@ rev -> impl
       codexPlan.steps.find((s) => s.id === "impl")?.accessEffect ?? "",
       /-s workspace-write, approval_policy=never; \.git is read-only/
     );
+
+    const dshPlan = runner.dryRun({
+      cwd: dir,
+      script: `flow dsh-access
+coding_provider dsh
+decision_provider dsh
+node rev agent readonly "Review"
+node impl agent "Implement"
+node synth synthesize from=[rev] "Synthesize"
+rev -> impl -> synth
+`,
+    });
+    assert.match(
+      dshPlan.steps.find((s) => s.id === "rev")?.accessEffect ?? "",
+      /--permission-mode read-only --approval-policy never \(best-effort readonly\)/
+    );
+    assert.match(
+      dshPlan.steps.find((s) => s.id === "impl")?.accessEffect ?? "",
+      /--permission-mode workspace-write --approval-policy never/
+    );
+    assert.match(
+      dshPlan.steps.find((s) => s.id === "synth")?.accessEffect ?? "",
+      /temp --patch disabling all 15 tool plugins \(hard zero-tool\)/
+    );
+
+    const qwenPlan = runner.dryRun({
+      cwd: dir,
+      script: `flow qwen-access
+coding_provider qwen
+decision_provider qwen
+node rev agent readonly "Review"
+node impl agent "Implement"
+node synth synthesize from=[rev] "Synthesize"
+rev -> impl -> synth
+`,
+    });
+    assert.match(
+      qwenPlan.steps.find((s) => s.id === "rev")?.accessEffect ?? "",
+      /Read,Glob,Grep,Bash \(--tools\/--allowed-tools \+ strict MCP, best-effort readonly\)/
+    );
+    assert.match(
+      qwenPlan.steps.find((s) => s.id === "impl")?.accessEffect ?? "",
+      /--permission-mode bypass_permissions \(workspace write \+ tools\)/
+    );
+    assert.match(
+      qwenPlan.steps.find((s) => s.id === "synth")?.accessEffect ?? "",
+      /zero tools \(--tools "" --strict-mcp-config\)/
+    );
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }

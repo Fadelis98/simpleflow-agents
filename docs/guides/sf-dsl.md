@@ -43,16 +43,16 @@ gate_plan ~> [plan, build] label="Human Notes"
 
 | Kind | Purpose | Default `access` | Typical Provider |
 | :--- | :--- | :--- | :--- |
-| `agent` | Long-horizon coding, inspection, or read-only review session | `write` (`readonly` if `readonly` flag set) | CLI (`claude`, `codex`, `pi`, `antigravity`) |
-| `synthesize` | Deduplicate & structure upstream outputs into review buckets | `none` | CLI (`claude`, `codex`, `pi`, `antigravity`) |
+| `agent` | Long-horizon coding, inspection, or read-only review session | `write` (`readonly` if `readonly` flag set) | CLI (`claude`, `codex`, `pi`, `antigravity`, `dsh`, `qwen`) |
+| `synthesize` | Deduplicate & structure upstream outputs into review buckets | `none` | CLI (`claude`, `codex`, `pi`, `antigravity`, `dsh`, `qwen`) |
 | `gate` | Pausable Decision Checkpoint (`WAITING_HUMAN`, exit code `20`) for human or bot-brokered triage | n/a | Human (CLI `resume`, Web Studio, or agent-brokered `resume`) |
 | `check` | Deterministic local command/script gate (`shell: false`) | n/a | Local OS process (no LLM) |
 
 ### Orchestrable Node `access`
 
 Override permissions on any executable node with `access=none|readonly|write`:
-- `none`: No workspace tools or filesystem access (stateless reasoning / zero-tool `synthesize`; supported by `claude`, `pi`, and best-effort `antigravity`; rejected by `codex`).
-- `readonly`: Read-only workspace inspection enforced via OS sandbox on `codex` (`-s read-only`), and CLI tool/permission allowlists + best-effort `/tmp`-only workspace constraints on `claude` (`Read,Glob,Grep,Bash` + `--strict-mcp-config`), `pi` (`--tools read,bash,grep,find,ls`), and `antigravity` (`--settings` allowing `read_file,command` and denying `write_file,edit_file`).
+- `none`: No workspace tools or filesystem access (stateless reasoning / zero-tool `synthesize`; verified hard zero-tool enforcement on `claude` and `qwen` via `--tools "" --strict-mcp-config`, and on `dsh` via temporary `--patch` disabling all 15 tool plugins; supported on `pi` and best-effort `antigravity`, rejected by `codex`).
+- `readonly`: Read-only workspace inspection enforced via OS Landlock sandbox on `codex` (`-s read-only`, mounting both workspace and `/tmp` read-only—favor static analysis and zero-disk in-memory probes over disk-writing test runners), and CLI tool/permission allowlists + best-effort `/tmp`-only workspace constraints on `claude` (`Read,Glob,Grep,Bash` + `--strict-mcp-config`; use single bounded synchronous commands without background `while`/`sleep` polling loops), `qwen` (`Read,Glob,Grep,Bash` via `--tools`/`--allowed-tools` + `--strict-mcp-config`), `pi` (`--tools read,bash,grep,find,ls`), `antigravity` (`--settings` allowing `read_file,command` and denying `write_file,edit_file`; pair targeted dynamic probes with a concise `<= 15-20 KB` output budget), and `dsh` (`--permission-mode read-only --approval-policy never`).
 - `write`: Full workspace edit/execution access (driver applies `writeArgs` only in write mode).
 
 ### Deterministic `check` Nodes
@@ -70,8 +70,8 @@ node verify check name="Unit Tests" cmd=["python3", "{{pack.resources}}/check.py
 - **Exit & Data Semantics**:
   - Missing executable, spawn error, timeout, abort, `sha256` mismatch, or explicit `schema=JsonObject` parse failure -> step `FAILED`.
   - Normal process exit (including non-zero `exitCode`) -> step `COMPLETED` with `ok: exitCode === 0`, `exitCode`, `outputText`, and `data` (parsed from `$SIMPLEFLOW_STEP_DIR/report.json` if present, else stdout if valid JSON object).
-- **Routing & Context**: Route with `when="steps.<id>.ok"`, `when="!steps.<id>.ok"`, `when="steps.<id>.exitCode != 0"`, or `when="steps.<id>.data.<k>"`, and pass failure output via `check ~> fix`. `simpleflow validate` / `lint` emits `CHECK_UNGUARDED_OUTGOING` if an outgoing control edge is unguarded or ignores `ok`/`exitCode`.
-- **Best Practice**: Prefer idempotent, read-only check scripts. SimpleFlow does not impose OS sandboxes or workspace-hash policing on `check` nodes.
+- **Routing & Context**: Route with `when="steps.<id>.ok"`, `when="!steps.<id>.ok"`, `when="steps.<id>.exitCode != 0"`, or `when="steps.<id>.data.<k>"`, and pass failure output or preflight facts via `check ~> agent`. `simpleflow validate` / `lint` emits `CHECK_UNGUARDED_OUTGOING` if an outgoing control edge is unguarded or ignores `ok`/`exitCode` (terminal `check` nodes such as deterministic report renderers have zero outgoing edges and require no guard).
+- **Best Practice**: Prefer idempotent, read-only check scripts (see [Release Readiness Audit Pack](../../examples/packs/release-readiness-audit/README.md) for a runnable double-ended `check` sandwich). SimpleFlow does not impose OS sandboxes or workspace-hash policing on `check` nodes.
 
 ---
 
@@ -128,7 +128,8 @@ simpleflow validate
 # Canonicalize and format a .sf file in place
 simpleflow format path/to/flow.sf --write
 
-# Export a self-contained .sf file with referenced Lenses bundled inline, or inspect a single Lens
+# Export a self-contained .sf file with referenced Lenses bundled inline (fails fast if any lens is missing;
+# note that external `{{pack.resources}}` scripts remain external pack assets), or inspect a single Lens
 simpleflow export --flow diff-review-gate --bundle-lenses
 simpleflow export --lens abstraction-level-check
 

@@ -8,11 +8,11 @@
 
 ## 为什么需要 SimpleFlow？
 
-现代 Coding Agent（`claude`、`codex`、`pi`、`antigravity`）本身已经具备很强的内部自主循环能力。**SimpleFlow 包裹在这些长程会话之外**，专门解决单一会话在结构上做不到的事情：
+现代 Coding Agent（`claude`、`codex`、`pi`、`antigravity`、`dsh`、`qwen`）本身已经具备很强的内部自主循环能力。**SimpleFlow 包裹在这些长程会话之外**，专门解决单一会话在结构上做不到的事情：
 
-- **跨供应商与干净上下文审阅**：将阶段产物交接给全新、独立的会话，自由组合纯 CLI Coding Agent Provider（`claude`、`codex`、`pi`、`antigravity` 以及确定性 `mock`），并支持零工具（`access=none`）汇总决策。
+- **跨供应商与干净上下文审阅**：将阶段产物交接给全新、独立的会话，自由组合纯 CLI Coding Agent Provider（`claude`、`codex`、`pi`、`antigravity`、`dsh`、`qwen` 以及确定性 `mock`），并支持零工具（`access=none`）汇总决策。
 - **可复用的工程经验卡片（`Lens`）**：在每次阶段交接时定向注入可沉淀的工程原则（如抽象层次检查、测试价值治理、根因与 Fail-Fast、Tradeoff 优于打补丁），并可在人工门控（Gate）时把好用的临场纠偏一键沉淀为新 Lens。
-- **显式数据流与权限边界**：严格区分控制边（`->`）与只读上下文边（`~>`），节点级 `access=none|readonly|write` 在 `codex` 上由 OS 沙箱强制只读、在 `claude`/`pi`/`antigravity` 上通过 CLI 工具/模式参数与只读约束执行，并通过跨轮 `gateHistory` 防止多轮审阅发散（Review Creep）。
+- **显式数据流与权限边界**：严格区分控制边（`->`）与只读上下文边（`~>`），节点级 `access=none|readonly|write` 在 `codex` 上由 OS 沙箱强制只读、在 `claude`/`dsh`/`qwen` 上强制零工具 `none`、在 `claude`/`pi`/`antigravity`/`dsh`/`qwen` 上通过 CLI 工具/权限参数与只读约束执行，并通过跨轮 `gateHistory` 防止多轮审阅发散（Review Creep）。
 - **双交互界面（无头 CLI + 可视化 Studio）**：既可由脚本或前端 Coding Agent 无头调用（配套 `SKILL.md`），也可通过本地多项目控制面与 React Flow 画布实时观察流式动作、勾选裁决 Human Gate。
 
 ```sf
@@ -37,11 +37,11 @@ human_gate ~> [rev_arch, rev_reliability, synth]
 
 ### 方式 A：下载预构建 Release 压缩包（免 `pnpm` 与编译）
 
-从 [GitHub Releases](https://github.com/Fadelis98/simpleflow-agents/releases) 下载 `simpleflow-v0.2.0.tar.gz`，解压到固定目录（如 `~/.local/share/simpleflow`）并安装入口：
+从 [GitHub Releases](https://github.com/Fadelis98/simpleflow-agents/releases) 下载 `simpleflow-v0.3.0.tar.gz`，解压到固定目录（如 `~/.local/share/simpleflow`）并安装入口：
 
 ```bash
-tar -xzf simpleflow-v0.2.0.tar.gz -C ~/.local/share/
-cd ~/.local/share/simpleflow-v0.2.0
+tar -xzf simpleflow-v0.3.0.tar.gz -C ~/.local/share/
+cd ~/.local/share/simpleflow-v0.3.0
 ./install.sh
 ```
 
@@ -76,10 +76,10 @@ simpleflow ui --open
 # 自动打开 http://127.0.0.1:4310（同时托管 React Flow 前端与 HTTP/SSE API）
 ```
 
-### 2. 接入本机真实 Coding Agent（`claude` / `codex` / `pi` / `antigravity`）
+### 2. 接入本机真实 Coding Agent（`claude` / `codex` / `pi` / `antigravity` / `dsh` / `qwen`）
 
 ```bash
-# 1. 一键检测本机 Agent CLI（claude/codex/pi/agy）、预设与 Studio 状态
+# 1. 一键检测本机 Agent CLI（claude/codex/pi/agy/dsh/qwen）、预设与 Studio 状态
 simpleflow doctor
 
 # 2. 按检测结果生成全局配置 (~/.simpleflow/config.yaml)
@@ -90,6 +90,8 @@ cd /path/to/your-repo
 simpleflow run --flow diff-review-gate --input-json '{"task":"Review current branch changes"}'
 ```
 
+> 使用 DeepSeek 默认 Harness **`dsh`**（`@deepseek-ai/dsh`，需 Node `>= 24.22.3`）时，无头模式默认直接读取环境变量 `DEEPSEEK_API_KEY`（可选 `DEEPSEEK_BASE_URL`），也可通过 `extraArgs: ["--patch", "<gateway.yml>"]` 与 `model: "<provider>/<model>"` 接入 OpenAI-compatible 内网网关；详见 [快速入门指南](docs/guides/getting-started.md#2-configure-providers-doctor--init)。
+
 当工作流停在 `gate` 节点时，`simpleflow run` 会以退出码 **`20`**（`WAITING_HUMAN`）暂停。你可以直接在 **Web Studio**（`simpleflow ui`）中勾选裁决，或通过 CLI 恢复：
 
 ```bash
@@ -98,7 +100,7 @@ simpleflow resume <run_id> --decision-json '{"action":"approve","humanNote":"LGT
 
 ### 3. 安装为 Agent 编排 Skill（对话式驱动 SimpleFlow）
 
-仓库内置 [skills/simpleflow-orchestrator/SKILL.md](skills/simpleflow-orchestrator/SKILL.md)，安装后你可以直接用自然语言让 Claude Code / Codex 等日常主力 Agent 帮你编写 `.sf` 工作流、无头启动与监控进度，并在每个 Human Gate 停下来交给你拍板（绝不自批）：
+仓库内置 [skills/simpleflow-orchestrator/SKILL.md](skills/simpleflow-orchestrator/SKILL.md)，安装后你可以直接用自然语言让 Claude Code / Codex / Antigravity（`agy`）等日常主力 Agent 帮你编写 `.sf` 工作流、无头启动与监控进度，并在每个 Human Gate 停下来交给你拍板（绝不自批）：
 
 ```bash
 # 默认按需模式（on-demand，非侵入）：仅在你明确要求使用 SimpleFlow 时触发，不影响日常单 Agent 交互
@@ -107,7 +109,8 @@ simpleflow skill install --target claude
 # 主动编排模式（proactive）：遇到多阶段复杂编排、跨厂商审阅或调度外部 Agent 时主动接管
 simpleflow skill install --target claude --mode proactive --force
 
-# 或安装到 Codex (~/.codex/skills/...) / 项目级 .agents/skills/
+# 或安装到 Antigravity (~/.gemini/config/skills/...，别名 agy) / Codex (~/.codex/skills/...) / 项目级 .agents/skills/
+simpleflow skill install --target antigravity
 simpleflow skill install --target codex
 simpleflow skill install --target agents --project
 ```
@@ -118,11 +121,12 @@ simpleflow skill install --target agents --project
 
 ### 预设工作流样板（`presets/flows/`）
 
-9 套按**三层调用范式**组织的最佳实践样板（可按本机已安装 CLI 调整 `provider=` 与 `check` 命令；可用 `simpleflow export --flow <id>` 查看任意预设源码）：
+10 套按**三层调用范式**组织的最佳实践样板（可按本机已安装 CLI 调整 `provider=` 与 `check` 命令；可用 `simpleflow export --flow <id>` 查看任意预设源码）：
 
 | 层级 | Flow ID | Provider 组合 | 适用场景 |
 | :--- | :--- | :--- | :--- |
 | **Tier 1：无头审阅（`exit 0`）** | `pr-cross-vendor-review` | `antigravity + codex + claude` | 三厂商独立只读 PR 审阅（高风险轴有意重叠）-> 零工具汇总 |
+| **Tier 1：无头审阅（`exit 0`）** | `pr-deep-review-with-elevation` | 默认 Provider | 4 路正交运行时只读视角 -> 只读架构升维与防补丁堆叠（`arch_elevation`）-> 零工具汇总 |
 | **Tier 1：无头审阅（`exit 0`）** | `pr-delta-reverify` | `codex + claude` | 2 路只读增量复验：逐项核验阻塞关闭与增量零回归 -> 汇总 |
 | **Tier 1：无头审阅（`exit 0`）** | `doc-design-review` | `antigravity + codex -> claude` | 2+1 非代码文档/RFC/架构草稿/Skill/工作流跨厂商审阅 |
 | **Tier 1：无头审阅（`exit 0`）** | `headless-diff-review` | 默认 Provider | 单 CLI / `mock` 开箱即用的 3 视角无头只读审阅（无门控，直接以 `0` 退出） |
@@ -134,11 +138,15 @@ simpleflow skill install --target agents --project
 
 ### 内置工程 Lens（`presets/lenses/`）
 
-内置 16 张分 4 组组织的通用工程 Lens（英文权威提示词 + `zh-CN` 元数据；运行 `simpleflow list lenses` 查看全部）：
-- **架构、设计与边界（5）**：`abstraction-level-check`、`contract-drift-and-boundary-check`、`mechanism-over-prompt`、`long-term-health`、`premise-and-overfitting-check`
-- **可靠性、验证与证据（5）**：`root-cause-and-fail-fast`、`spec-completeness-audit`、`test-value-curation`、`evidence-and-provenance-honesty`、`observable-verification-and-negative-control`
-- **治理、克制与收敛（4）**：`trust-boundary-and-restraint`、`merge-closure-audit`、`delta-closure-discipline`、`rollout-cutover-and-reversibility`
+内置 19 张分 4 组组织的通用工程 Lens（英文权威提示词 + `zh-CN` 元数据；运行 `simpleflow list lenses` 查看全部）：
+- **架构、设计与边界（6）**：`abstraction-level-check`、`contract-drift-and-boundary-check`、`mechanism-over-prompt`、`long-term-health`、`premise-and-overfitting-check`、`architectural-elevation-and-anti-patch-stacking`
+- **可靠性、验证与证据（6）**：`root-cause-and-fail-fast`、`spec-completeness-audit`、`test-value-curation`、`evidence-and-provenance-honesty`、`observable-verification-and-negative-control`、`runtime-perspective-and-wiring-audit`
+- **治理、克制与收敛（5）**：`trust-boundary-and-restraint`、`merge-closure-audit`、`delta-closure-discipline`、`rollout-cutover-and-reversibility`、`reader-perspective-and-clean-room-docs`
 - **汇总与裁决校准（2）**：`tradeoff-over-patching`、`signal-and-impact-calibration`
+
+### 官方示例目录包（`examples/packs/release-readiness-audit/`）
+
+查看 [Release Readiness Audit 示例包](examples/packs/release-readiness-audit/README.md)，完整演示**首尾确定性 `check` 夹心模式**（前置 `preflight_facts.py` 确定性事实提取 -> 3 角色洁净室盲审 -> 零工具结构化 JSON 汇总 -> 后置 `render_report.py` 严格 Schema 校验与 `audit_report.json`/`audit_report.md` 渲染）与**单流程参数化多厂商切换**（支持 `--provider mock`、单 CLI 与多厂商运行）。
 
 配置与资产遵循三层覆盖优先级（**内置预设 < `~/.simpleflow` 用户全局 < `<repo>/.simpleflow` 项目级**），并支持轻量目录包 `packs/<pack-name>/{flows,lenses,resources}/`（可用 `simpleflow list --pack <name>` 过滤并用 `simpleflow lint --all` 静态检查）。SimpleFlow 图原语由 4 类正交节点构成：`agent`、`synthesize`、`check`、`gate`。
 
@@ -150,6 +158,7 @@ simpleflow skill install --target agents --project
   - [快速入门指南（英文）](docs/guides/getting-started.md) — 安装、Provider 配置、首轮审阅、Gate 裁决与多项目工作台
   - [`.sf` 工作流 DSL 参考（英文）](docs/guides/sf-dsl.md) — 节点类型、`->` 与 `~>` 边语义、`access` 权限、会话模式与模板变量
   - [前端 Agent Skill](skills/simpleflow-orchestrator/SKILL.md) — Agent 驱动编排标准作业程序
+  - [工作流设计与 Provider 沙箱实践指南（英文）](skills/simpleflow-orchestrator/references/workflow-design.md) — 节点切分边界、三层预设与各 Provider 沙箱/调优实践
 - **架构与贡献**
   - [贡献指南](CONTRIBUTING.md) — 开发环境、架构检查与统一验证门控
   - [安全策略](SECURITY.md) — Fail-Closed 权限隔离机制与凭据管理说明

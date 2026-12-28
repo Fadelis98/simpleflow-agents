@@ -14,6 +14,9 @@ export function handleList(parsed: ParsedArgs): { exitCode: number; envelope: Cl
   if (!["all", "flows", "lenses", "runs"].includes(scope)) {
     throw new Error(`Invalid list target '${scope}'. Use one of: flows, lenses, runs, all.`);
   }
+  if (scope === "runs" && packFilter !== undefined) {
+    throw new Error("Option '--pack' cannot be used with 'simpleflow list runs'.");
+  }
 
   const allFlows = scope === "all" || scope === "flows" ? loadFlows({ cwd }) : undefined;
   const allLenses = scope === "all" || scope === "lenses" ? loadLenses({ cwd }) : undefined;

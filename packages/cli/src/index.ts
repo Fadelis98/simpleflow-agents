@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 import type { CliEnvelope } from "@simpleflow/core";
-import { getBoolFlag, parseCliArgs, renderHelpText } from "./args.js";
+import { getBoolFlag, parseCliArgs, renderCommandHelpText, renderHelpText } from "./args.js";
 import { handleCall } from "./commands/call.js";
 import { handleDoctor } from "./commands/doctor.js";
 import { handleExport } from "./commands/export.js";
@@ -23,11 +23,15 @@ async function main(): Promise<void> {
   const jsonMode = getBoolFlag(parsed.flags, "json");
 
   if (getBoolFlag(parsed.flags, "help") || !parsed.command) {
+    const helpText = parsed.command ? renderCommandHelpText(parsed.command) : renderHelpText();
     if (jsonMode) {
-      const envelope: CliEnvelope = { ok: true, data: { help: renderHelpText() } };
+      const envelope: CliEnvelope = {
+        ok: true,
+        data: parsed.command ? { command: parsed.command, help: helpText } : { help: helpText },
+      };
       console.log(JSON.stringify(envelope, null, 2));
     } else {
-      console.log(renderHelpText());
+      console.log(helpText);
     }
     process.exit(0);
   }

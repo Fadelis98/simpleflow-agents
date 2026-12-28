@@ -24,7 +24,7 @@ import {
   assertNoActiveWorkspaceWrite,
   loadConfig,
   loadFlowByRef,
-  loadLenses,
+  loadLensesForFlow,
   registerWorkspace,
   RunStore,
   saveUserLens,
@@ -135,7 +135,10 @@ export class SimpleFlowRunner {
   ): RunnerContext {
     const config = this.opts?.config ?? loadConfig(this.cwd);
     const registry = this.opts?.registry ?? new ProviderRegistry(config);
-    const lenses = loadLenses({ cwd: this.cwd, presetsDir: overrides?.presetsDir ?? this.opts?.presetsDir });
+    const lenses = loadLensesForFlow(flow, {
+      cwd: this.cwd,
+      presetsDir: overrides?.presetsDir ?? this.opts?.presetsDir,
+    });
     const lensMap = new Map(lenses.map((l) => [l.id, l]));
     for (const inline of flow.inlineLenses ?? []) {
       lensMap.set(inline.id, { ...inline, source: "inline" });
@@ -157,7 +160,10 @@ export class SimpleFlowRunner {
 
   dryRun(opts: Omit<StartRunOptions, "signal" | "onEvent" | "runId">): DryRunPlan {
     const { flow } = this.resolveFlowInput(opts);
-    const lenses = loadLenses({ cwd: this.cwd, presetsDir: opts.presetsDir ?? this.opts?.presetsDir });
+    const lenses = loadLensesForFlow(flow, {
+      cwd: this.cwd,
+      presetsDir: opts.presetsDir ?? this.opts?.presetsDir,
+    });
     const validation = validateFlowGraph(flow, lenses);
     if (!validation.ok) {
       throw new Error(`Flow validation failed:\n- ${validation.errors.join("\n- ")}`);

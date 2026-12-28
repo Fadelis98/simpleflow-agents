@@ -11,6 +11,7 @@ import {
   loadFlowByRef,
   loadFlows,
   loadLenses,
+  loadLensesForFlow,
   parseFlowScript,
   ProviderRegistry,
   saveConfig,
@@ -123,7 +124,6 @@ export async function handleAssetRoute(
     const raw = await readJsonBody(req);
     const rec = raw && typeof raw === "object" && !Array.isArray(raw) ? (raw as Record<string, unknown>) : {};
     const bundleLenses = Boolean(rec.bundleLenses);
-    const lenses = loadLenses({ cwd: ctx.cwd, presetsDir: ctx.presetsDir });
     let flow: Flow;
     if (typeof rec.script === "string") {
       try {
@@ -141,9 +141,15 @@ export async function handleAssetRoute(
       throw new HttpError(400, "Export requires either 'script' or 'flowRef'.");
     }
 
-    const script = bundleLenses
-      ? bundleFlowWithLenses(flow, lenses)
-      : (flow.rawScript ?? formatFlowScript(flow));
+    let script: string;
+    try {
+      const lenses = loadLensesForFlow(flow, { cwd: ctx.cwd, presetsDir: ctx.presetsDir });
+      script = bundleLenses
+        ? bundleFlowWithLenses(flow, lenses)
+        : (flow.rawScript ?? formatFlowScript(flow));
+    } catch (err) {
+      throw new HttpError(400, err instanceof Error ? err.message : String(err));
+    }
     sendJson(res, 200, { ok: true, flowId: flow.id, script });
     return true;
   }

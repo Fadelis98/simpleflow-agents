@@ -1,23 +1,26 @@
 # Tier 1 — Headless Delta Re-Verification (Gate-Free, Exits 0)
-# 2-vendor best-practice exemplar (codex + claude) for fast, strict convergence re-verification.
+# Lean 2-vendor default (codex static/in-memory + claude bounded synchronous dynamic/test verification -> claude zero-tool synthesis).
+# Optional: on high-risk multi-blocker delta rounds, add an `antigravity` `readonly` node for targeted lightweight dynamic runtime probing (keep output <= 15-20 KB).
 # Adapt `provider=` values to match your installed CLIs (`simpleflow doctor`).
 
 flow pr-delta-reverify "Delta Re-Verification (Codex + Claude)"
-desc "Tier 1 headless delta re-verify: 2 independent read-only verifiers (codex + claude) auditing prior blocker closure and delta-only regressions -> synthesis."
+desc "Tier 1 headless delta re-verify: lean 2-vendor read-only verifiers (codex static/in-memory + claude bounded dynamic/test) auditing prior blocker closure and delta-only regressions -> zero-tool synthesis."
 
 node verify_codex agent name="Delta Re-Verify (Codex)" provider=codex readonly lenses=[delta-closure-discipline, evidence-and-provenance-honesty, contract-drift-and-boundary-check] """
 Perform a strict, read-only delta re-verification anchored ONLY to the prior blocker checklist and the delta `git diff` (plus directly affected interfaces/call sites).
-1. Confirm with concrete code or command evidence whether each prior blocker/finding is genuinely closed (or state the exact remaining gap).
-2. Check ONLY the delta diff for newly introduced P0/P1 regressions or contract drift.
-3. Do NOT roam the repository to invent new suggestions or nitpicks.
+1. Confirm with concrete code or zero-disk command evidence whether each prior blocker/finding is genuinely closed (or state the exact remaining gap).
+2. Check ONLY the delta diff for newly introduced P0/P1 regressions, state-machine/concurrency interleavings, or contract/upgrade drift.
+3. Align with the OS read-only sandbox (which also mounts `/tmp` read-only): use static call-chain analysis and zero-disk in-memory probes (e.g., `python3 -c` / `node -e` with no file writes); do NOT waste turns running disk-writing test runners (such as `pytest`) or creating temp files.
+4. Do NOT roam the repository to invent new suggestions or nitpicks.
 Target focus and prior checklist: {{input.task}}
 """
 
 node verify_claude agent name="Delta Re-Verify (Claude)" provider=claude readonly lenses=[delta-closure-discipline, evidence-and-provenance-honesty, root-cause-and-fail-fast] """
 Perform a strict, read-only delta re-verification anchored ONLY to the prior blocker checklist and the delta `git diff`.
-1. Verify claim-vs-reality parity and confirm with concrete evidence whether each prior blocker is truly closed at its root cause.
+1. Verify claim-vs-reality parity and confirm with concrete code or test evidence whether each prior blocker is truly closed at its root cause.
 2. Check ONLY the delta diff for newly introduced P0/P1 regressions or error-swallowing shortcuts.
-3. Do NOT roam the repository to invent new suggestions or nitpicks.
+3. When running test or verification commands in Bash, execute single bounded synchronous commands with explicit timeouts—NEVER write custom background `while`/`sleep` polling loops. Always emit the full final structured review body.
+4. Do NOT roam the repository to invent new suggestions or nitpicks.
 Target focus and prior checklist: {{input.task}}
 """
 

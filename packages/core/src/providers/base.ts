@@ -5,6 +5,7 @@ export interface SpawnCliOptions {
   bin: string;
   args: string[];
   cwd: string;
+  stdin?: string;
   timeoutMs?: number;
   idleTimeoutMs?: number;
   signal?: AbortSignal;
@@ -45,11 +46,24 @@ export function spawnStreamingCli(opts: SpawnCliOptions): Promise<SpawnCliResult
     for (const [key, value] of Object.entries(mergedEnv)) {
       if (value === undefined) delete mergedEnv[key];
     }
+    const hasStdin = opts.stdin !== undefined;
     const child = spawn(opts.bin, opts.args, {
       cwd: opts.cwd,
       env: mergedEnv,
-      stdio: ["ignore", "pipe", "pipe"],
+      stdio: hasStdin ? ["pipe", "pipe", "pipe"] : ["ignore", "pipe", "pipe"],
     });
+
+    if (hasStdin && child.stdin) {
+      child.stdin.on("error", (err: NodeJS.ErrnoException) => {
+        if (err.code === "EPIPE" || err.code === "ERR_STREAM_DESTROYED") return;
+        finishReject(err);
+      });
+      child.once("spawn", () => {
+        if (!settled && !child.killed) {
+          child.stdin?.end(opts.stdin, "utf8");
+        }
+      });
+    }
 
     let stdout = "";
     let stderr = "";
@@ -132,8 +146,8 @@ export function spawnStreamingCli(opts: SpawnCliOptions): Promise<SpawnCliResult
       }
     };
 
-    child.stdout.on("data", (buf: Buffer) => flushLines("stdout", buf));
-    child.stderr.on("data", (buf: Buffer) => flushLines("stderr", buf));
+    child.stdout?.on("data", (buf: Buffer) => flushLines("stdout", buf));
+    child.stderr?.on("data", (buf: Buffer) => flushLines("stderr", buf));
 
     child.on("error", (err: NodeJS.ErrnoException) => {
       if (err.code === "ENOENT") {
@@ -226,7 +240,7 @@ export function formatTailSnippet(text: string, maxChars = 1500): string {
   return trimmed.length <= maxChars ? trimmed : `…${trimmed.slice(-maxChars)}`;
 }
 
-export type CliErrorProviderKind = "codex" | "claude" | "antigravity" | "pi";
+export type CliErrorProviderKind = "codex" | "claude" | "antigravity" | "pi" | "dsh" | "qwen";
 
 function asJsonRecord(value: unknown): Record<string, unknown> | undefined {
   return value && typeof value === "object" && !Array.isArray(value)
@@ -305,7 +319,7 @@ export function extractStructuredCliError(providerKind: CliErrorProviderKind, st
       } else {
         pushUnique(secondary, extractErrorFieldText(evt.error));
       }
-    } else if (providerKind === "claude") {
+    } else if (providerKind === "claude" || providerKind === "qwen") {
       if (evt.type === "result" && evt.is_error === true) {
         const parts: string[] = [];
         const resText = nonEmptyStr(evt.result);
@@ -335,6 +349,20 @@ export function extractStructuredCliError(providerKind: CliErrorProviderKind, st
         }
       }
       pushUnique(secondary, evt.type === "error" ? (extractErrorFieldText(evt.error) ?? nonEmptyStr(evt.message)) : extractErrorFieldText(evt.error));
+    } else if (providerKind === "dsh") {
+      const reason = asJsonRecord(evt.reason);
+      const reasonErr = reason?.kind === "error" ? extractErrorFieldText(reason.error) : undefined;
+      const reasonCode = reason?.kind === "error" ? nonEmptyStr(asJsonRecord(reason.error)?.code) : undefined;
+      const reasonMsg = reasonErr && reasonCode && !reasonErr.includes(reasonCode) ? `${reasonCode}: ${reasonErr}` : reasonErr;
+      if (evt.type === "final" && reason?.kind === "error") {
+        pushUnique(primary, reasonMsg ?? "turn failed");
+      } else if (evt.type === "error") {
+        pushUnique(primary, nonEmptyStr(evt.message) ?? extractErrorFieldText(evt.error));
+      } else if (evt.type === "status" && reason?.kind === "error") {
+        pushUnique(secondary, reasonMsg);
+      } else {
+        pushUnique(secondary, extractErrorFieldText(evt.error));
+      }
     } else {
       if (evt.type === "error") {
         pushUnique(primary, nonEmptyStr(evt.message) ?? extractErrorFieldText(evt.error));

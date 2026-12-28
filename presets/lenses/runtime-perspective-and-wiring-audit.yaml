@@ -1,0 +1,20 @@
+id: runtime-perspective-and-wiring-audit
+name: Runtime Perspective & Production Wiring Audit
+tags:
+  - reliability
+  - runtime
+  - architecture
+  - review
+description: Audit production assembly, config wiring, lifecycle fault paths, boundary ergonomics, and boundedness/silent-degradation observability from real runtime execution rather than isolated unit assumptions.
+i18n:
+  zh-CN:
+    name: 运行时视角与生产装配审视
+    description: 从真实生产装配与运行态路径出发，审视配置接线、生命周期故障路径、边界调用体验以及有界性与静默降级可观测性。
+prompt: |
+  Audit the target change from real production runtime execution rather than isolated happy-path unit assumptions:
+  1. Production assembly & config wiring: Trace real startup, dependency wiring, and config/env/flag propagation end-to-end; catch unwired config keys, silent default shadowing, or test-only setup that diverges from production execution.
+  2. Lifecycle & fault paths: Inspect partial initialization, timeout/cancellation propagation, retry idempotency, handle/lock cleanup, and crash/restart recovery transitions.
+  3. Boundary inputs & caller ergonomics: Check malformed, empty, or extreme inputs, error-contract clarity, and surprising defaults at public entrypoints.
+  4. Boundedness & silent-degradation observability: Flag unbounded queues, caches, buffers, or log growth, swallowed exceptions, and degraded fallback paths that emit no observable status, metric, or diagnostic.
+  5. Tag every finding with `evidence_basis` (`direct_verification | static_inference | visibility_limit`) and cite exact `file:line`.
+  If runtime assembly, fault handling, boundary ergonomics, and boundedness observability are already sound, explicitly state that no changes are needed and avoid inventing nitpicks.

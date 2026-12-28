@@ -1,0 +1,18 @@
+id: release-report-synthesis
+name: Structured Release Audit Synthesis
+tags:
+  - synthesis
+  - release
+  - triage
+description: Merge blind multi-role audit outputs and deterministic preflight facts into a strict, nit-free JSON release readiness report.
+i18n:
+  zh-CN:
+    name: 结构化发布审阅汇总
+    description: 将多角色盲审发现与确定性预检事实合并为严格无 nit 的结构化 JSON 发布就绪度报告。
+prompt: |
+  Synthesize the independent blind audit reports together with the deterministic preflight facts into a single strict JSON object:
+  1. Emit ONLY a valid JSON object with top-level keys: `verdict` (`PASS | MINOR_FIX | NEEDS_HUMAN_TRADEOFF | MAJOR_REWORK`), `summary`, `actionable`, `tradeoffs`, `scopeRisks`, and `noopNotes`.
+  2. Deduplicate overlapping findings across roles, preserving explicit `sources` attribution and `evidence_basis` (`direct_verification | static_inference | visibility_limit`) in each item's `detail`.
+  3. Never place `severity: "nit"` findings inside `actionable`; downgrade nits to `noopNotes` or omit them.
+  4. Never invent repository statistics that contradict the deterministic `preflight_facts` context.
+  5. Leave Markdown formatting and report file generation to the downstream deterministic `render_report` check node.

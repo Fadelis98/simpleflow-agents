@@ -255,12 +255,13 @@ export class AntigravityCliDriver implements ProviderDriver {
       prompt = applyReadonlyPromptConstraint(prompt, effectiveAccess);
     }
 
-    args.push(...accessArgs, ...effectiveExtraArgs, "-p", prompt);
+    args.push(...accessArgs, ...effectiveExtraArgs);
 
     const res = await spawnStreamingCli({
       bin,
       args,
       cwd: req.cwd,
+      stdin: prompt,
       timeoutMs: req.timeoutMs ?? this.config?.timeoutMs ?? 0,
       idleTimeoutMs: req.idleTimeoutMs ?? this.config?.idleTimeoutMs ?? 1_800_000,
       signal: req.signal,

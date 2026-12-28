@@ -116,6 +116,16 @@ test("server: serves health, flow CRUD/parse/export, SSE stream, inline script r
     assert.equal(exported.ok, true);
     assert.match(exported.script, /lens abstraction-level-check/);
 
+    const missingLensExport = await fetch(`${info.url}/api/flows/export`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        script: 'flow broken-export\nnode a agent readonly lenses=[missing-api-lens] "Hi"\n',
+        bundleLenses: true,
+      }),
+    });
+    assert.equal(missingLensExport.status, 400);
+
     // Launch run via inline script
     const inlineRunRes = await fetch(`${info.url}/api/runs`, {
       method: "POST",

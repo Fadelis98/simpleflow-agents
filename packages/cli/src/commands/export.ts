@@ -5,6 +5,7 @@ import {
   formatFlowScript,
   loadFlowByRef,
   loadLenses,
+  loadLensesForFlow,
   type CliEnvelope,
 } from "@simpleflow/core";
 import { getBoolFlag, getStringFlag, type ParsedArgs } from "../args.js";
@@ -14,7 +15,20 @@ export function handleExport(
 ): { exitCode: number; envelope: CliEnvelope; humanText: string } {
   const cwd = resolve(getStringFlag(parsed.flags, "cwd") ?? process.cwd());
   const lensRef = getStringFlag(parsed.flags, "lens");
+  const flowFlag = getStringFlag(parsed.flags, "flow");
+  const positionalFlow = parsed.positionals[0];
   const outFlag = getStringFlag(parsed.flags, "out");
+  const bundleLenses = getBoolFlag(parsed.flags, "bundle-lenses");
+
+  if (lensRef && (flowFlag || positionalFlow)) {
+    throw new Error("Specify either '--lens <id>' or '--flow <name|path>', not both.");
+  }
+  if (lensRef && bundleLenses) {
+    throw new Error("'--bundle-lenses' cannot be combined with '--lens <id>'.");
+  }
+  if (flowFlag && positionalFlow) {
+    throw new Error("Specify flow either via '--flow <name|path>' or as a positional argument, not both.");
+  }
 
   if (lensRef) {
     const lenses = loadLenses({ cwd });
@@ -50,16 +64,20 @@ export function handleExport(
     };
   }
 
-  const flowRef = getStringFlag(parsed.flags, "flow") ?? parsed.positionals[0];
+  const flowRef = flowFlag ?? positionalFlow;
   if (!flowRef) {
     throw new Error("Missing '--flow <name|path>' or '--lens <id>' for 'export' command.");
   }
 
-  const bundleLenses = getBoolFlag(parsed.flags, "bundle-lenses");
   const flow = loadFlowByRef(flowRef, { cwd });
   const script = bundleLenses
-    ? bundleFlowWithLenses(flow, loadLenses({ cwd }))
+    ? bundleFlowWithLenses(flow, loadLensesForFlow(flow, { cwd }))
     : (flow.rawScript ?? formatFlowScript(flow));
+  const usesExternalPackResources = /\{\{\s*pack\.resources\s*\}\}/.test(script);
+  const notes =
+    bundleLenses && usesExternalPackResources
+      ? ["Note: --bundle-lenses inlines referenced lenses, while {{pack.resources}} scripts remain external pack assets."]
+      : [];
 
   let outPath: string | undefined;
   if (outFlag) {
@@ -74,10 +92,13 @@ export function handleExport(
       data: {
         flowId: flow.id,
         bundledLenses: bundleLenses,
+        ...(notes.length > 0 ? { notes } : {}),
         outPath,
         script,
       },
     },
-    humanText: outPath ? `[SIMPLEFLOW][EXPORT] Wrote ${flow.id} to ${outPath}` : script,
+    humanText: outPath
+      ? `[SIMPLEFLOW][EXPORT] Wrote ${flow.id} to ${outPath}${notes.length > 0 ? `\n${notes.join("\n")}` : ""}`
+      : script,
   };
 }

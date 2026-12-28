@@ -41,12 +41,12 @@ export function handleDoctor(parsed: ParsedArgs): { exitCode: number; envelope: 
   }
   if (!hasRealCli) {
     nextSteps.push(
-      "No real coding agent CLIs (claude/codex/pi/agy) detected. You can still try mock mode: `simpleflow run --flow diff-review-gate --input-json '{\"task\":\"Demo\"}'`, or install claude/codex/pi/agy and re-run `simpleflow doctor`."
+      "No real coding agent CLIs (claude/codex/pi/agy/dsh/qwen) detected. You can still try mock mode: `simpleflow run --flow diff-review-gate --input-json '{\"task\":\"Demo\"}'`, or install claude/codex/pi/agy/dsh/qwen and re-run `simpleflow doctor`."
     );
   }
   if (report.skillAvailable) {
     nextSteps.push(
-      "Optional: install the frontend agent skill with `simpleflow skill install --target claude` (or `--target codex`)."
+      "Optional: install the frontend agent skill with `simpleflow skill install --target claude` (or `--target codex` / `--target antigravity`)."
     );
   }
 

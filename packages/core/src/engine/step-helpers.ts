@@ -284,6 +284,16 @@ export function describeDriverAccessEffect(driverKind: string | undefined, acces
       if (access === "readonly")
         return "antigravity: --settings allow read_file,command; deny write_file,edit_file (+ linked worktree git-dir RO; best-effort readonly)";
       return "antigravity: --mode auto workspace write + tools";
+    case "dsh":
+      if (access === "none")
+        return "dsh: --permission-mode read-only --approval-policy never + temp --patch disabling all 15 tool plugins (hard zero-tool)";
+      if (access === "readonly")
+        return "dsh: --permission-mode read-only --approval-policy never (best-effort readonly)";
+      return "dsh: --permission-mode workspace-write --approval-policy never";
+    case "qwen":
+      if (access === "none") return "qwen: zero tools (--tools \"\" --strict-mcp-config)";
+      if (access === "readonly") return "qwen: Read,Glob,Grep,Bash (--tools/--allowed-tools + strict MCP, best-effort readonly)";
+      return "qwen: --permission-mode bypass_permissions (workspace write + tools)";
     case "mock":
       return `mock: simulated ${access}`;
     default:

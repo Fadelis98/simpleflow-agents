@@ -1,0 +1,21 @@
+id: release-readiness-audit
+name: Release Readiness Audit Pack
+version: "0.3.0"
+description: >-
+  Official SimpleFlow example pack demonstrating the double-ended deterministic
+  check sandwich (preflight fact extraction -> 3-role blind read-only audit ->
+  zero-tool JSON synthesis -> deterministic schema validation & report rendering)
+  in a single parameterized multi-vendor flow.
+flows:
+  - flows/release-readiness-audit.sf
+lenses:
+  - lenses/release-docs-qa.yaml
+  - lenses/engineering-quality-audit.yaml
+  - lenses/adversarial-contract-audit.yaml
+  - lenses/release-report-synthesis.yaml
+resources:
+  - resources/preflight_facts.py
+  - resources/render_report.py
+requirements:
+  simpleflow: ">=0.3.0"
+  python: ">=3.9 (stdlib only)"

@@ -9,12 +9,14 @@ desc "Tier 1 headless non-code review: 2+1 cross-vendor audit (antigravity desig
 node rev_design agent name="Architecture, Mechanism & Restraint Review (Antigravity)" provider=antigravity readonly lenses=[abstraction-level-check, mechanism-over-prompt, long-term-health, trust-boundary-and-restraint] """
 Perform a read-only design and architecture review of the target RFC, spec, doc, skill, or workflow.
 Evaluate abstraction layering, mechanism-over-prompt enforcement, long-term structural simplicity, and proportionality to the real trust boundary.
+Keep the output concise (target <= 15-20 KB): evidence-only with file:line citations and brief excerpts; never dump long raw document or code blocks.
 Target document / focus: {{input.task}}
 """
 
 node rev_falsify agent name="Premise, Provenance & Falsification Review (Codex)" provider=codex readonly lenses=[premise-and-overfitting-check, evidence-and-provenance-honesty, spec-completeness-audit, trust-boundary-and-restraint] """
 Perform a read-only adversarial premise and falsification review of the target RFC, spec, doc, skill, or workflow.
-Anchor to the target document and directly referenced files: challenge implicit premises, catch overfitting or premature abstraction, verify claims against primary sources, and surface concrete spec blind spots.
+Anchor strictly to the target document and directly referenced files (do NOT roam unrelated parts of the repository): challenge implicit premises, catch overfitting or premature abstraction, verify claims against primary sources, and surface concrete spec blind spots.
+Align with the OS read-only sandbox (which also mounts `/tmp` read-only): verify directly against referenced files and zero-disk read-only commands without creating temporary files or running disk-writing tools.
 Target document / focus: {{input.task}}
 """
 

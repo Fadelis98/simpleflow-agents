@@ -6,7 +6,12 @@ import { getBoolFlag, getStringFlag, type ParsedArgs } from "../args.js";
 export function handleFormat(
   parsed: ParsedArgs
 ): { exitCode: number; envelope: CliEnvelope; humanText: string } {
-  const target = parsed.positionals[0] ?? getStringFlag(parsed.flags, "flow");
+  const positionalTarget = parsed.positionals[0];
+  const flowFlag = getStringFlag(parsed.flags, "flow");
+  if (positionalTarget && flowFlag) {
+    throw new Error("Specify target either as '<path.sf>' or via '--flow <path.sf>', not both.");
+  }
+  const target = positionalTarget ?? flowFlag;
   if (!target) {
     throw new Error(
       "Missing <path.sf> argument. Usage: simpleflow format <path.sf> [--group | --ungroup] [--write]"

@@ -129,6 +129,7 @@ md_files = (
     ]
     + sorted((root / "docs").rglob("*.md"))
     + (sorted((root / "skills").rglob("*.md")) if (root / "skills").exists() else [])
+    + (sorted((root / "examples").rglob("*.md")) if (root / "examples").exists() else [])
 )
 link_re = re.compile(r"\[[^\]]+\]\(([^)]+)\)")
 inline_code_re = re.compile(r"`[^`]*`")

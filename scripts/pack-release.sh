@@ -74,6 +74,9 @@ done
 # Copy runtime assets & public release docs
 cp -R "$ROOT/presets" "$STAGE/presets"
 cp -R "$ROOT/skills" "$STAGE/skills"
+if [[ -d "$ROOT/examples" ]]; then
+  cp -R "$ROOT/examples" "$STAGE/examples"
+fi
 for doc in LICENSE README.md README.zh-CN.md CHANGELOG.md SECURITY.md .env.example; do
   if [[ -f "$ROOT/$doc" ]]; then
     cp "$ROOT/$doc" "$STAGE/$doc"

@@ -12,7 +12,7 @@ SimpleFlow supports **Linux** and **macOS** (Windows via **WSL**) and requires *
 
 **Option A — Prebuilt Release Archive (no `pnpm` required):**
 
-Download `simpleflow-v0.2.0.tar.gz` from GitHub Releases, unpack it to a permanent directory (e.g. `~/.local/share/simpleflow-v0.2.0`), and run `./install.sh`.
+Download `simpleflow-v0.3.0.tar.gz` from GitHub Releases, unpack it to a permanent directory (e.g. `~/.local/share/simpleflow-v0.3.0`), and run `./install.sh`.
 
 **Option B — From Source (requires `pnpm`):**
 
@@ -38,7 +38,7 @@ simpleflow doctor
 
 ## 2. Configure Providers (`doctor` & `init`)
 
-SimpleFlow is a pure coding-agent CLI orchestrator supporting four real CLI drivers (`claude`, `codex`, `pi`, `antigravity` via `agy`) plus deterministic `mock`:
+SimpleFlow is a pure coding-agent CLI orchestrator supporting six real CLI drivers (`claude`, `codex`, `pi`, `antigravity` via `agy`, `dsh` as the default DeepSeek Harness, and `qwen` for Qwen Code) plus deterministic `mock`:
 
 Run `simpleflow doctor` to see which coding agent CLIs are detected on your machine:
 
@@ -73,11 +73,53 @@ providers:
     tier: cli
     kind: antigravity
     bin: agy
+  dsh:
+    tier: cli
+    kind: dsh
+    model: deepseek-v4-pro
+    # For an OpenAI-compatible intranet gateway (e.g. new-api /v1), route via --patch + provider/model:
+    # model: intranet/deepseek-v4-pro
+    # extraArgs: ["--patch", "/path/to/dsh-gateway.yml"]
+  qwen:
+    tier: cli
+    kind: qwen
+    # Uses Qwen Code's ~/.qwen/settings.json default model/provider unless overridden:
+    # model: qwen-coder
+    # extraArgs: ["--reasoning-effort", "high"]
 ```
 
-> **Note on `synthesize` and `readonly` access**: `synthesize` defaults to `access=none` (zero-tool mode, supported by `claude` via `--tools ""`, `pi` via `--no-tools`, and `antigravity` via `--settings` denying all tools). `codex` rejects `access=none`, so pair `codex` with `claude`/`pi`/`antigravity` as `defaultDecisionProvider` or set `access=readonly` on the `synthesize` node. In `readonly` mode, `codex` uses its native OS sandbox (`-s read-only`), while `claude` (`Read,Glob,Grep,Bash` + `--strict-mcp-config`), `pi` (`--tools read,bash,grep,find,ls`), and `antigravity` (`--settings` allowing `read_file,command` and denying `write_file,edit_file`) enforce best-effort read-only boundaries with an explicit `/tmp`-only workspace constraint.
+### DeepSeek Harness (`dsh`) Setup & Intranet Gateway
 
-> **Environment variables**: Override CLI binary paths via `CLAUDE_BIN`, `CODEX_BIN`, `PI_BIN`, or `AGY_BIN`. Each CLI manages its own authentication—SimpleFlow never stores raw API keys in `config.yaml`.
+`dsh` (`@deepseek-ai/dsh`) is the default harness for DeepSeek models and requires **Node.js `>= 24.22.3`** on your `PATH`. SimpleFlow boots `dsh --profile headless --json`, which reads `DEEPSEEK_API_KEY` (and optional `DEEPSEEK_BASE_URL`) directly from the launching environment—no DeepSeek account login required.
+
+- **Default DeepSeek API / DeepSeek-compatible proxy (`deepseek-official`)**: Export `DEEPSEEK_API_KEY` (and `DEEPSEEK_BASE_URL` if using an internal DeepSeek proxy) and optionally set `model: deepseek-v4-pro` or `model: deepseek-flash` in `config.yaml`.
+- **OpenAI-compatible intranet gateway (e.g., `new-api` `/v1`)**: Create a small YAML patch file (e.g., `~/.simpleflow/dsh-gateway.yml`) and pass it via `extraArgs: ["--patch", "/path/to/dsh-gateway.yml"]` together with `model: "intranet/<model-id>"`. SimpleFlow automatically places user `--patch` flags in launcher position (after `--profile headless`, before `--json`) and overlays its own per-call temporary `--patch` (cleaned up in `finally`, never mutating `$DSH_HOME/profiles/headless/cordis.patch.yml`):
+
+```yaml
+# ~/.simpleflow/dsh-gateway.yml
+- id: llm-pi-ai
+  config:
+    providers:
+      intranet:
+        api: openai-completions
+        baseURL: http://your-intranet-gateway/v1
+        apiKeyEnv: DEEPSEEK_API_KEY
+        models:
+          - id: deepseek-v4-pro
+            name: DeepSeek-V4-Pro
+```
+
+### Qwen Code (`qwen`) Setup
+
+`qwen` (Qwen Code CLI) runs non-interactively via `qwen -p --output-format stream-json`, reading prompts from `stdin` and delegating authentication and provider/model routing to `~/.qwen/settings.json` (or explicit `--model` / `--reasoning-effort` / `--thinking` flags in `config.yaml`).
+
+- **`access=none`**: Hard zero-tool mode (`--tools "" --strict-mcp-config`, verified `tools=[]`), suitable for pure `synthesize` nodes.
+- **`access=readonly`**: Best-effort read-only inspection (`--tools Read,Glob,Grep,Bash --allowed-tools Read,Glob,Grep,Bash --strict-mcp-config` + read-only prompt constraint).
+- **`access=write`**: Non-interactive workspace editing (`--permission-mode bypass_permissions` by default, or caller-supplied `writeArgs`). Supports native `--resume` and `--fork-session`.
+
+> **Note on `synthesize` and `readonly` access**: `synthesize` defaults to `access=none` (zero-tool mode). `claude` (`tools=[]` via `--tools "" --strict-mcp-config`), `qwen` (`tools=[]` via `--tools "" --strict-mcp-config`), and `dsh` (`--permission-mode read-only --approval-policy never` plus a temporary `--patch` disabling all 15 tool plugins) enforce hard zero-tool mode; `pi` (`--no-tools`) and `antigravity` (`--settings` denying all tools) also support `access=none`; `codex` rejects `access=none`, so pair `codex` with `claude` / `qwen` / `dsh` / `pi` / `antigravity` as `defaultDecisionProvider` or set `access=readonly` on the `synthesize` node. In `readonly` mode, `codex` uses its native OS Landlock sandbox (`-s read-only`), which mounts **both the workspace and `/tmp` read-only** (`EROFS`), while `claude` (`Read,Glob,Grep,Bash` + `--strict-mcp-config`), `qwen` (`Read,Glob,Grep,Bash` via `--tools`/`--allowed-tools` + `--strict-mcp-config`), `pi` (`--tools read,bash,grep,find,ls`), `antigravity` (`--settings` allowing `read_file,command` and denying `write_file,edit_file`), and `dsh` (`--permission-mode read-only --approval-policy never`) enforce read-only boundaries with an explicit `/tmp`-only workspace constraint.
+
+> **Environment variables**: Override CLI binary paths via `CLAUDE_BIN`, `CODEX_BIN`, `PI_BIN`, `AGY_BIN`, `DSH_BIN`, or `QWEN_BIN`. Each CLI manages its own authentication—SimpleFlow never stores raw API keys in `config.yaml`.
 
 ---
 
@@ -90,7 +132,7 @@ cd /path/to/any-git-repo
 simpleflow run --flow diff-review-gate --input-json '{"task":"Review changes in src/auth/ and tests/auth.test.ts"}'
 ```
 
-> **Tip for `readonly` reviews**: `codex` runs under `-s read-only`, while `claude` (`Read,Glob,Grep,Bash` + `--strict-mcp-config`), `pi` (`read,bash,grep,find,ls`), and `antigravity` (`--settings` allowing `read_file,command` and denying `write_file,edit_file`) run best-effort read-only reviews and can execute read-only inspection commands (such as `git diff` / `git status`) without modifying workspace files. Use `--inject-file <path>` (repeatable) to pass external context files to `simpleflow run` or `simpleflow call`.
+> **Tip for `readonly` reviews**: Align each provider's review prompt with its verified sandbox reality—on `codex` (`-s read-only`, where `/tmp` is also read-only), favor diff-anchored static call-chain/state-machine analysis and zero-disk in-memory probes over disk-writing test runners (`pytest`, temp files); on `claude`, run single bounded synchronous commands with explicit timeouts (avoid custom background `while`/`sleep` Bash polling loops); on `antigravity`, pair targeted lightweight dynamic runtime probes with an explicit conciseness budget (`<= 15-20 KB`, evidence-only with `file:line`). Use `--inject-file <path>` (repeatable) to pass external context files to `simpleflow run` or `simpleflow call`.
 
 While running, SimpleFlow streams normalized live progress (`[Tool]`, `[Cmd]`, `[Thinking]`) to `stderr`. You can also monitor any active run from another terminal:
 
@@ -146,22 +188,24 @@ Alongside standalone `.sf` files, SimpleFlow supports lightweight directory pack
 
 ```text
 packs/<name>/
+  pack.yaml    # Optional pack metadata manifest
   flows/       # Pack-scoped .sf workflows
-  lenses/      # Pack-scoped .md Lenses
+  lenses/      # Pack-scoped .yaml Lenses (auto-resolved when linting or running pack flows directly)
   resources/   # Optional helper scripts/assets referenced via {{pack.resources}}
 ```
 
-Run `simpleflow lint --all` to statically verify `check` node `sha256` integrity, `{{pack.resources}}` resolution, and `CHECK_UNGUARDED_OUTGOING` guards. To try a `check`-gated implement/fix/review loop out of the box, run `simpleflow run --flow check-fix-review-gate --input-json '{"task":"..."}'` (with Human Gate) or `simpleflow run --flow autonomous-deliver-converge --input-json '{"task":"..."}'` (autonomous headless convergence; adapt `check_gate` `cmd` and providers to your environment).
+Run `simpleflow lint --all` to statically verify `check` node `sha256` integrity, `{{pack.resources}}` resolution, and `CHECK_UNGUARDED_OUTGOING` guards. For a complete, runnable example combining front preflight fact extraction, 3-role blind read-only audit, zero-tool JSON synthesis, and tail deterministic report validation/rendering, see [Release Readiness Audit Pack](../../examples/packs/release-readiness-audit/README.md). To try built-in `check`-gated loops out of the box, run `simpleflow run --flow check-fix-review-gate --input-json '{"task":"..."}'` (with Human Gate) or `simpleflow run --flow autonomous-deliver-converge --input-json '{"task":"..."}'` (autonomous headless convergence; adapt `check_gate` `cmd` and providers to your environment).
 
 ---
 
 ## 5. Install the Frontend Agent Skill
 
-If you primarily work inside Claude Code, Codex, or another agent that supports `SKILL.md`, install the bundled `simpleflow-orchestrator` skill:
+If you primarily work inside Claude Code, Codex, Antigravity (`agy`), or another agent that supports `SKILL.md`, install the bundled `simpleflow-orchestrator` skill:
 
 ```bash
 simpleflow skill install --target claude
 # or:
+simpleflow skill install --target antigravity   # alias: agy (~/.gemini/config/skills/)
 simpleflow skill install --target codex
 simpleflow skill install --target agents --project
 ```

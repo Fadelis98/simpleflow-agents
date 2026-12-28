@@ -1,5 +1,4 @@
 import { existsSync } from "node:fs";
-import { resolve } from "node:path";
 import {
   compactPendingGate,
   extractSynthesisSummary,
@@ -26,9 +25,16 @@ function resolveStepArtifactPath(store: RunStore, runId: string, rec: StepRecord
 }
 
 export function handleInspect(parsed: ParsedArgs): { exitCode: number; envelope: CliEnvelope; humanText: string } {
-  const cwd = resolve(getStringFlag(parsed.flags, "cwd") ?? process.cwd());
   const latest = getBoolFlag(parsed.flags, "latest");
-  const explicitRunId = parsed.positionals[0];
+  const positionalRunId = parsed.positionals[0];
+  const flagRunId = getStringFlag(parsed.flags, "run");
+  if (positionalRunId && flagRunId) {
+    throw new Error("Specify run ID either as '<run_id>' or via '--run <run_id>', not both.");
+  }
+  const explicitRunId = positionalRunId ?? flagRunId;
+  if (explicitRunId && latest) {
+    throw new Error("Specify either '<run_id>' or '--latest', not both.");
+  }
   if (!explicitRunId && !latest) {
     throw new Error(
       "Missing <run_id> argument. Usage: simpleflow inspect (<run_id> | --latest) [--summary | --step <id> [--stream-tail <N>]] [--compact-gate] [--events]"
@@ -55,7 +61,7 @@ export function handleInspect(parsed: ParsedArgs): { exitCode: number; envelope:
     streamTailLimit = parsedNum;
   }
 
-  const { store } = resolveRunStoreForCommand(parsed, parsed.positionals[0] ?? getStringFlag(parsed.flags, "run"));
+  const { store } = resolveRunStoreForCommand(parsed, explicitRunId);
   const runId = resolveTargetRunId(store, explicitRunId);
   const state = store.loadState(runId);
   const events = includeEvents ? store.loadEvents(runId) : undefined;

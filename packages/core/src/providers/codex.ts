@@ -68,7 +68,7 @@ function resolveCodexAccessArgs(
 ): { accessArgs: string[]; effectiveExtraArgs: string[] } {
   if (access === "none") {
     throw new Error(
-      `Provider '${providerId}' (codex) does not support access='none' (Codex CLI has no zero-tool mode). Set access=readonly on the node or use a zero-tool provider (e.g. claude, pi, or antigravity).`
+      `Provider '${providerId}' (codex) does not support access='none' (Codex CLI has no zero-tool mode). Set access=readonly on the node or use a zero-tool provider (e.g. claude, dsh, pi, or antigravity).`
     );
   }
 
@@ -179,15 +179,16 @@ export class CodexCliDriver implements ProviderDriver {
     }
 
     if (req.sessionMode === "resume" && req.sessionId) {
-      args.push("resume", req.sessionId, effectivePrompt);
+      args.push("resume", req.sessionId, "-");
     } else {
-      args.push(effectivePrompt);
+      args.push("-");
     }
 
     const res = await spawnStreamingCli({
       bin,
       args,
       cwd: req.cwd,
+      stdin: effectivePrompt,
       timeoutMs: req.timeoutMs ?? this.config?.timeoutMs ?? 0,
       idleTimeoutMs: req.idleTimeoutMs ?? this.config?.idleTimeoutMs ?? 1_800_000,
       signal: req.signal,

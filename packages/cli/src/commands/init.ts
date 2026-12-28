@@ -116,7 +116,7 @@ export function handleInit(parsed: ParsedArgs): { exitCode: number; envelope: Cl
   }
   if (codingProvider === "mock") {
     hints.push(
-      "Initialized with 'mock' provider. Install claude/codex/pi/agy or pass --provider <id> once available."
+      "Initialized with 'mock' provider. Install claude/codex/pi/agy/dsh/qwen or pass --provider <id> once available."
     );
   } else {
     hints.push(
